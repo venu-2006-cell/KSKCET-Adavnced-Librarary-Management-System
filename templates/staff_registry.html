@@ -1,0 +1,791 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KSK Staff Registry - Refined UI</title>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+  <style>
+    :root{
+      --ksk-blue:#004a99;
+      --ksk-dark-blue:#003366;
+      --ksk-white:#ffffff;
+      --ksk-border:#999999; /* Lightened border */
+      --ksk-border-focus:#004a99;
+      --bg-gray:#f8f9fa;
+      --bg-glass:rgba(255,255,255,0.95);
+    }
+
+    body{
+      font-family:'Segoe UI',Tahoma,Geneva,Verdana,sans-serif;
+      margin:0;
+      background-color:var(--ksk-white);
+      background-image:
+        linear-gradient(rgba(255,255,255,0.80), rgba(255,255,255,0.80)),
+        url('ksk logo.png');
+      background-attachment:fixed;
+      background-position:center;
+      background-repeat:no-repeat;
+      background-size:50%;
+      color:#333;
+    }
+
+    /* --- LOADING OVERLAY --- */
+    #loaderOverlay{
+      position:fixed;
+      top:0; left:0; width:100%; height:100%;
+      background:rgba(255,255,255,0.85);
+      z-index:2000;
+      display:none;
+      justify-content:center;
+      align-items:center;
+      flex-direction:column;
+      backdrop-filter: blur(5px);
+    }
+    .loader-logo{ width:100px; animation:pulse 1.5s infinite ease-in-out; }
+    .loader-text{ margin-top:15px; color:var(--ksk-blue); font-weight:bold; letter-spacing:1px; }
+    @keyframes pulse{
+      0%{ transform:scale(1); opacity:1; }
+      50%{ transform:scale(1.1); opacity:0.7; }
+      100%{ transform:scale(1); opacity:1; }
+    }
+
+    /* --- TOP BAR --- */
+    .topbar{
+      background-color:var(--ksk-blue);
+      color:#fff;
+      display:flex;
+      align-items:center;
+      height:80px;
+      padding:0 30px;
+      border-bottom:1px solid #002a5c;
+      box-shadow:0 2px 10px rgba(0,0,0,0.1);
+    }
+    .topbar img{
+      height:60px;
+      margin-right:25px;
+      background:transparent;
+      padding:5px;
+    }
+    .header-content{
+      flex-grow:1;
+      overflow:hidden;
+      margin:0 20px;
+      padding:10px;
+    }
+    .marquee{
+      white-space:nowrap;
+      display:inline-block;
+      animation:scroll-left 20s linear infinite;
+      font-size:1.35rem;
+      font-weight:700;
+      text-transform:uppercase;
+      letter-spacing:1px;
+      color:#fff;
+    }
+    @keyframes scroll-left{
+      0%{ transform:translateX(100%); }
+      100%{ transform:translateX(-100%); }
+    }
+    .topbar-controls{
+      display:flex;
+      align-items:center;
+      gap:15px;
+    }
+    .date-time{
+      background:rgba(255,255,255,0.1);
+      color:#fff;
+      padding:8px 15px;
+      border:1px solid rgba(255,255,255,0.3);
+      font-family:monospace;
+      font-weight:bold;
+      text-align:center;
+      font-size:0.9rem;
+      min-width:120px;
+    }
+
+    /* buttons */
+    .btn{
+      padding:10px 18px;
+      border:1px solid var(--ksk-dark-blue);
+      border-radius:2px;
+      font-weight:600;
+      text-transform:uppercase;
+      cursor:pointer;
+      transition:all 0.2s ease;
+      height:40px;
+      background:var(--ksk-blue);
+      color:#fff;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      text-decoration:none;
+      font-size:0.85rem;
+      user-select:none;
+      white-space:nowrap;
+    }
+    .btn:hover{
+      background:#003d80;
+      border-color:#002a5c;
+      transform:translateY(-1px);
+    }
+    .btn:active{ transform:translateY(0); }
+
+    .btn-outline{
+      background:transparent;
+      color:#fff;
+      border:1px solid #fff;
+    }
+    .btn-outline:hover{
+      background:#fff;
+      color:var(--ksk-blue);
+    }
+    .btn-action{
+      background:#fff;
+      color:var(--ksk-blue);
+      border:1px solid var(--ksk-blue);
+    }
+    .btn-action:hover{
+      background:var(--ksk-blue);
+      color:#fff;
+    }
+
+    /* layout */
+    .container{
+      padding:30px;
+      max-width:1400px;
+      margin:auto;
+    }
+    .card{
+      background:var(--bg-glass);
+      border:1px solid #ccc;
+      margin-bottom:25px;
+      box-shadow:0 4px 6px rgba(0,0,0,0.05);
+    }
+    .card-header{
+      background:var(--ksk-blue);
+      color:#fff;
+      padding:12px 20px;
+      font-weight:600;
+      text-transform:uppercase;
+      border-bottom:1px solid #002a5c;
+      display:flex;
+      justify-content:space-between;
+      align-items:center;
+      letter-spacing:1px;
+      font-size:0.95rem;
+      gap:12px;
+      flex-wrap:wrap;
+    }
+
+    /* horizontal form */
+    .horizontal-form{
+      display:flex;
+      flex-direction:row;
+      align-items:flex-end;
+      gap:15px;
+      padding:25px;
+      background:#fff;
+      border-bottom:1px solid #eee;
+      overflow-x:auto;
+    }
+    .input-group{
+      display:flex;
+      flex-direction:column;
+      min-width:160px;
+      flex-grow:1;
+    }
+    .input-group label{
+      font-size:0.75rem;
+      font-weight:700;
+      text-transform:uppercase;
+      margin-bottom:6px;
+      color:#555;
+    }
+    input, select{
+      padding:10px;
+      border:1px solid #ccc;
+      font-size:0.95rem;
+      background:#fff;
+      width:100%;
+      box-sizing:border-box;
+      color:#333;
+      transition:border 0.2s;
+      border-radius:2px;
+    }
+    input:focus, select:focus{
+      outline:none;
+      border-color:var(--ksk-blue);
+      background:#fdfdfd;
+      box-shadow:0 0 0 2px rgba(0,74,153,0.1);
+    }
+    input[type="file"]{ padding:9px; }
+
+    input:disabled{
+      background:#f2f2f2;
+      color:#666;
+      cursor:not-allowed;
+    }
+
+    /* toolbar */
+    .toolbar{
+      padding:15px 20px;
+      display:flex;
+      gap:15px;
+      border-bottom:1px solid #eee;
+      background:#fff;
+      align-items:center;
+      flex-wrap:wrap;
+    }
+    .toolbar input{ width:350px; }
+    .toolbar select{ width:220px; }
+
+    /* hint box */
+    .hint-box{
+      margin:15px 20px 0;
+      background:#fff;
+      border:1px solid #ddd;
+      padding:12px 14px;
+      box-shadow:0 2px 4px rgba(0,0,0,0.04);
+      font-weight:600;
+      color:#333;
+    }
+    .hint-box code{
+      background:#f1f1f1;
+      padding:2px 6px;
+      border:1px solid #ddd;
+      font-family:monospace;
+      font-weight:700;
+    }
+
+    /* table */
+    .table-wrapper{ padding:0; }
+    table{ width:100%; border-collapse:collapse; border:none; }
+    th{
+      background:#f1f4f8;
+      color:#333;
+      text-align:left;
+      padding:12px 15px;
+      border-bottom:2px solid var(--ksk-blue);
+      text-transform:uppercase;
+      font-size:0.85rem;
+      font-weight:700;
+    }
+    td{
+      padding:12px 15px;
+      border-bottom:1px solid #eee;
+      color:#444;
+      font-size:0.9rem;
+    }
+    tbody tr:hover{ background:#f0f7ff; }
+
+    /* notification */
+    .sys-msg{
+      position:fixed;
+      top:100px;
+      right:30px;
+      background:var(--ksk-blue);
+      color:#fff;
+      padding:15px 25px;
+      border:1px solid var(--ksk-dark-blue);
+      display:none;
+      z-index:999;
+      box-shadow:0 4px 12px rgba(0,0,0,0.2);
+      border-left:5px solid #fff;
+      min-width:280px;
+      font-size:0.95rem;
+    }
+
+    /* mini buttons */
+    .btn-mini{
+      height:28px !important;
+      font-size:0.75rem !important;
+      padding:0 12px !important;
+      display:inline-flex !important;
+      margin-right:5px;
+      border-radius:3px;
+    }
+    .btn-mini-del{
+      border-color:#cc0000 !important;
+      color:#cc0000 !important;
+      background:#fff !important;
+    }
+    .btn-mini-del:hover{
+      background:#cc0000 !important;
+      color:#fff !important;
+    }
+
+    .footer{
+      text-align:right;
+      padding:10px 0 0;
+      font-weight:700;
+      color:var(--ksk-blue);
+      font-size:0.95rem;
+      opacity:0.9;
+      text-transform:uppercase;
+      letter-spacing:1px;
+    }
+  </style>
+</head>
+
+<body>
+
+  <div id="loaderOverlay">
+    <img src="ksk logo.png" alt="Loading..." class="loader-logo" />
+    <div class="loader-text">PROCESSING REQUEST...</div>
+  </div>
+
+  <div class="topbar">
+    <img src="ksk logo.png" alt="LOGO" onerror="this.style.display='none'"/>
+    <div class="header-content">
+      <div class="marquee">K.S.K COLLEGE OF ENGINEERING AND TECHNOLOGY • STAFF REGISTRY SYSTEM • INDUSTRIAL INTERFACE</div>
+    </div>
+    <div class="topbar-controls">
+      <button class="btn btn-outline" onclick="loadStaff()">🔄 REFRESH</button>
+      <div class="date-time">
+        <div id="clock">00:00:00</div>
+        <div id="date">01-JAN-2026</div>
+      </div>
+      <a href="/" class="btn btn-outline">EXIT ➡</a>
+    </div>
+  </div>
+
+  <div class="container">
+
+    <!-- STAFF ENTRY -->
+    <div class="card">
+      <div class="card-header">
+        <span>DATA ENTRY TERMINAL</span>
+        <span id="modeText">SYSTEM READY</span>
+      </div>
+
+      <form id="staffForm" class="horizontal-form" onsubmit="return false;">
+        <div class="input-group" style="flex-grow:1; max-width:240px;">
+          <label>Staff Reg No</label>
+          <input type="text" id="staffRegNo" placeholder="KSK-ST-001" required />
+        </div>
+
+        <div class="input-group" style="flex-grow:2;">
+          <label>Staff Name</label>
+          <input type="text" id="staffName" placeholder="Full Name" required />
+        </div>
+
+        <div class="input-group" style="width:210px;">
+          <label>Designation</label>
+          <select id="staffDesig" required>
+            <option value="" disabled selected>Select</option>
+            <option>Professor</option>
+            <option>Associate Professor</option>
+            <option>Assistant Professor</option>
+            <option>Lab Assistant</option>
+            <option>Lab Technician</option>
+            <option>Office Superintendent</option>
+            <option>Librarian</option>
+            <option>Admin</option>
+          </select>
+        </div>
+
+        <div class="input-group" style="flex-grow:2;">
+          <label>Email</label>
+          <input type="email" id="staffEmail" placeholder="staff@mail.com" required />
+        </div>
+
+        <div class="input-group" style="width:170px;">
+          <label>Department</label>
+          <select id="staffDept" required>
+            <option value="" disabled selected>Select</option>
+            <option>AIDS</option><option>AIML</option><option>CSE</option>
+            <option>ECE</option><option>EEE</option><option>AGRI</option>
+            <option>BME</option><option>MECH</option><option>LIBRARY</option>
+            <option>ADMIN</option>
+          </select>
+        </div>
+
+        <button type="button" class="btn" style="height:38px; align-self:flex-end;" onclick="addStaff()">SAVE ENTRY</button>
+      </form>
+    </div>
+
+    <!-- BULK UPLOAD -->
+    <div class="card">
+      <div class="card-header">
+        <span>BULK UPLOAD</span>
+        <span>EXCEL TERMINAL</span>
+      </div>
+
+      <div class="toolbar" style="border-bottom:0;">
+        <input type="file" id="staffFile" accept=".xlsx,.xls" />
+        <button class="btn btn-action" id="uploadBtn" onclick="uploadStaffExcel()">⬆ UPLOAD EXCEL</button>
+      </div>
+
+      <div class="hint-box">
+        Excel Columns:
+        <code>staff_reg_no</code>,
+        <code>staff_name</code>,
+        <code>designation</code>,
+        <code>email</code>,
+        <code>department</code>
+      </div>
+
+      <div style="height:20px;"></div>
+    </div>
+
+    <!-- STAFF DATABASE -->
+    <div class="card">
+      <div class="card-header">STAFF DATABASE</div>
+
+      <div class="toolbar">
+        <input type="text" id="searchInput" placeholder="Search Staff Reg No / Name / Email..." onkeyup="filterStaff()" />
+        <select id="deptFilter" onchange="filterStaff()">
+          <option value="">All Departments</option>
+          <option>AIDS</option><option>AIML</option><option>CSE</option>
+          <option>ECE</option><option>EEE</option><option>AGRI</option>
+          <option>BME</option><option>MECH</option><option>LIBRARY</option>
+          <option>ADMIN</option>
+        </select>
+
+        <div style="flex-grow:1; text-align:right; display:flex; gap:10px; justify-content:flex-end;">
+          <button class="btn btn-action" onclick="exportStaff('total')">EXPORT ALL</button>
+          <button class="btn btn-action" onclick="exportStaff('dept')">EXPORT DEPT</button>
+        </div>
+      </div>
+
+      <div class="table-wrapper">
+        <table id="staffTable">
+          <thead>
+            <tr>
+              <th>Reg No</th>
+              <th>Staff Name</th>
+              <th>Designation</th>
+              <th>Email</th>
+              <th>Department</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="staffList">
+            <tr><td colspan="6" style="text-align:center; padding:30px;">Loading Staff...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="footer">
+      @All Rights Reserved • 2023-2027 • AIDS Students Development Team
+    </div>
+  </div>
+
+  <div id="sysMsg" class="sys-msg"></div>
+
+  <script>
+    const API = window.location.origin;
+
+    let EDIT_MODE = false;
+    let EDIT_REGNO = "";
+
+    // --- LOADING CONTROLS ---
+    function showLoader(){ document.getElementById('loaderOverlay').style.display='flex'; }
+    function hideLoader(){ document.getElementById('loaderOverlay').style.display='none'; }
+
+    // --- SYSTEM NOTIFICATION ---
+    function showSystemNotification(title, message, isError=false){
+      const el = document.getElementById("sysMsg");
+      el.innerHTML = `<strong>${title}</strong><br>${message || ""}`;
+      el.style.display = "block";
+      el.style.backgroundColor = isError ? "#cc0000" : "var(--ksk-blue)";
+      setTimeout(() => (el.style.display = "none"), 4000);
+    }
+
+    function setModeText(txt){ document.getElementById("modeText").innerText = txt; }
+
+    // Real-time Clock
+    function updateDateTime(){
+      const now = new Date();
+      document.getElementById("clock").innerText = now.toLocaleTimeString("en-GB", { hour12:false });
+      document.getElementById("date").innerText = now.toLocaleDateString("en-GB", {
+        day:"2-digit", month:"short", year:"numeric"
+      }).toUpperCase();
+    }
+
+    // Load staff
+    async function loadStaff(){
+      showLoader();
+      try{
+        setModeText("LOADING...");
+        const res = await fetch(`${API}/staff/list`);
+        const data = await res.json();
+        if (data.status !== "ok") throw new Error(data.message || "load_failed");
+
+        const tbody = document.getElementById("staffList");
+        tbody.innerHTML = "";
+
+        const arr = Array.isArray(data.data) ? data.data : [];
+        if (!arr.length){
+          tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:30px;">No Staff Found</td></tr>`;
+          setModeText("SYSTEM READY");
+          return;
+        }
+
+        arr.forEach(st => {
+          const reg = st.staff_reg_no || st.reg_no || "";
+          const name = (st.staff_name || st.name || "").toUpperCase();
+          const desig = (st.designation || "-").toUpperCase();
+          const email = (st.email || "");
+          const dept = (st.department || "").toUpperCase();
+
+          const row = tbody.insertRow();
+          row.innerHTML = `
+            <td style="font-family:monospace; font-weight:600; color:#004a99;">${escapeHtml(String(reg))}</td>
+            <td>${escapeHtml(String(name))}</td>
+            <td>${escapeHtml(String(desig))}</td>
+            <td>${escapeHtml(String(email))}</td>
+            <td>${escapeHtml(String(dept))}</td>
+            <td>
+              <button class="btn btn-action btn-mini" onclick="editStaff('${encodeURIComponent(reg)}')">EDIT</button>
+              <button class="btn btn-mini btn-mini-del" onclick="deleteStaff('${encodeURIComponent(reg)}')">DEL</button>
+            </td>
+          `;
+        });
+
+        filterStaff();
+        setModeText("SYSTEM READY");
+      } catch(e){
+        console.error("Load staff failed:", e);
+        document.getElementById("staffList").innerHTML =
+          `<tr><td colspan="6" style="text-align:center; color:red; padding:30px;">Failed to load staff. Refresh.</td></tr>`;
+        setModeText("FAILED");
+        showSystemNotification("LOAD FAILED", e.message || "Could not fetch staff", true);
+      } finally {
+        hideLoader();
+      }
+    }
+
+    // Add / Update staff
+    async function addStaff(){
+      const staff_reg_no = document.getElementById("staffRegNo").value.trim();
+      const staff_name  = document.getElementById("staffName").value.trim();
+      const designation = document.getElementById("staffDesig").value;
+      const email       = document.getElementById("staffEmail").value.trim();
+      const department  = document.getElementById("staffDept").value;
+
+      if (!staff_reg_no || !staff_name || !designation || !email || !department){
+        showSystemNotification("VALIDATION ERROR", "Please fill all fields before saving.", true);
+        return;
+      }
+
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      if (!emailRegex.test(email)){
+        showSystemNotification("EMAIL ERROR", "Please enter a valid email address.", true);
+        document.getElementById("staffEmail").focus();
+        return;
+      }
+
+      const payload = { staff_reg_no, staff_name, designation, email, department };
+
+      let url = `${API}/staff/add`;
+      let method = "POST";
+      if (EDIT_MODE && EDIT_REGNO){
+        url = `${API}/staff/edit/${encodeURIComponent(EDIT_REGNO)}`;
+        method = "PUT";
+      }
+
+      showLoader();
+      try{
+        setModeText("SAVING...");
+        const res = await fetch(url, {
+          method,
+          headers: { "Content-Type":"application/json" },
+          body: JSON.stringify(payload)
+        });
+
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.status !== "ok"){
+          showSystemNotification("SAVE FAILED", data.message || "Operation failed", true);
+          setModeText("FAILED");
+          return;
+        }
+
+        showSystemNotification(EDIT_MODE ? "ENTRY UPDATED" : "ENTRY REGISTERED", staff_name);
+        document.getElementById("staffForm").reset();
+        document.getElementById("staffRegNo").disabled = false;
+
+        EDIT_MODE = false;
+        EDIT_REGNO = "";
+        setModeText("SYSTEM READY");
+
+        loadStaff();
+        document.getElementById("staffRegNo").focus();
+      } catch(e){
+        showSystemNotification("NETWORK ERROR", e.message, true);
+        setModeText("FAILED");
+      } finally {
+        hideLoader();
+      }
+    }
+
+    // Edit staff
+    async function editStaff(regNoEncoded){
+      const regNo = decodeURIComponent(regNoEncoded);
+      EDIT_MODE = true;
+      EDIT_REGNO = regNo;
+
+      document.getElementById("staffRegNo").value = regNo;
+      document.getElementById("staffRegNo").disabled = true;
+
+      showLoader();
+      try{
+        setModeText("LOADING...");
+        const res = await fetch(`${API}/staff/get/${encodeURIComponent(regNo)}`);
+        const data = await res.json();
+
+        if (!res.ok || data.status !== "ok"){
+          showSystemNotification("NOT FOUND", data.message || "Staff not found", true);
+          setModeText("FAILED");
+          return;
+        }
+
+        const s = data.data || {};
+        document.getElementById("staffName").value  = s.staff_name || s.name || "";
+        document.getElementById("staffDesig").value = s.designation || "";
+        document.getElementById("staffEmail").value = s.email || "";
+        document.getElementById("staffDept").value  = s.department || "";
+
+        showSystemNotification("EDIT MODE ACTIVE", `Editing: ${regNo}`);
+        setModeText("EDIT MODE");
+        document.getElementById("staffName").focus();
+      } catch(e){
+        showSystemNotification("LOAD FAILED", e.message, true);
+        setModeText("FAILED");
+      } finally {
+        hideLoader();
+      }
+    }
+
+    // Delete staff
+    async function deleteStaff(regNoEncoded){
+      const regNo = decodeURIComponent(regNoEncoded);
+      if (!confirm(`Permanently delete staff ${regNo}?`)) return;
+
+      showLoader();
+      try{
+        const res = await fetch(`${API}/staff/delete/${encodeURIComponent(regNo)}`, { method:"DELETE" });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.status !== "ok"){
+          showSystemNotification("DELETE FAILED", data.message || "Server rejected request", true);
+          return;
+        }
+        showSystemNotification("ITEM DELETED", regNo);
+        loadStaff();
+      } catch(e){
+        showSystemNotification("NETWORK ERROR", e.message, true);
+      } finally {
+        hideLoader();
+      }
+    }
+
+    // Excel upload
+    async function uploadStaffExcel(){
+      const f = document.getElementById("staffFile").files[0];
+      if (!f){
+        showSystemNotification("SELECTION REQUIRED", "Please select an Excel file first.", true);
+        return;
+      }
+
+      const fd = new FormData();
+      fd.append("file", f);
+
+      const btn = document.getElementById("uploadBtn");
+      btn.disabled = true;
+      btn.innerText = "UPLOADING...";
+
+      showLoader();
+      try{
+        const res = await fetch(`${API}/staff/upload_excel`, { method:"POST", body: fd });
+        const j = await res.json().catch(() => ({}));
+
+        if (j.status === "ok"){
+          showSystemNotification("UPLOAD SUCCESS", `Inserted: ${(j.data && j.data.inserted) || 0} | Updated: ${(j.data && j.data.updated) || 0}`);
+          document.getElementById("staffFile").value = "";
+          loadStaff();
+        } else {
+          showSystemNotification("UPLOAD FAILED", j.message || "Unknown error", true);
+        }
+      } catch(e){
+        showSystemNotification("NETWORK ERROR", e.message, true);
+      } finally {
+        hideLoader();
+        btn.disabled = false;
+        btn.innerText = "⬆ UPLOAD EXCEL";
+      }
+    }
+
+    // Filter
+    function filterStaff(){
+      const search = document.getElementById("searchInput").value.toUpperCase();
+      const dept = document.getElementById("deptFilter").value.toUpperCase();
+      const rows = document.getElementById("staffList").rows;
+
+      for (let row of rows){
+        if (!row.cells || row.cells.length < 6) continue;
+        const text = row.innerText.toUpperCase();
+        const rowDept = (row.cells[4]?.innerText || "").toUpperCase();
+        row.style.display = (text.includes(search) && (dept === "" || rowDept === dept)) ? "" : "none";
+      }
+    }
+
+    // Export
+    function exportStaff(type){
+      const dept = document.getElementById("deptFilter").value;
+
+      if (type === "total"){
+        window.location.href = `${API}/export/staff`;
+        showSystemNotification("EXPORT STARTED", "Downloading All Staff...");
+        return;
+      }
+
+      if (type === "dept"){
+        if (!dept){
+          showSystemNotification("SELECTION REQUIRED", "Please select a Department first.", true);
+          return;
+        }
+        window.location.href = `${API}/export/staff/${encodeURIComponent(dept)}`;
+        showSystemNotification("EXPORT STARTED", `Downloading ${dept} Staff...`);
+        return;
+      }
+    }
+
+    // XSS-safe rendering
+    function escapeHtml(str){
+      return str
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#039;");
+    }
+
+    // INIT
+    window.addEventListener("DOMContentLoaded", () => {
+      loadStaff();
+      setModeText("SYSTEM READY");
+      document.getElementById("staffRegNo").focus();
+
+      setInterval(updateDateTime, 1000);
+      updateDateTime();
+
+      const fields = ["staffRegNo","staffName","staffDesig","staffEmail","staffDept"];
+      fields.forEach((id, idx) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.addEventListener("keydown", (e) => {
+          if (e.key === "Enter"){
+            e.preventDefault();
+            const next = fields[(idx + 1) % fields.length];
+            document.getElementById(next)?.focus();
+          }
+        });
+      });
+    });
+  </script>
+</body>
+</html>

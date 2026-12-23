@@ -1,0 +1,1036 @@
+import os
+import re
+import json
+import requests  # ADDED for OpenLibrary ISBN lookup
+from datetime import datetime, timedelta  # 🔥 UPDATED: Added timedelta
+from pathlib import Path
+from collections import deque  # ADDED for scan history
+from collections import defaultdict  # 🔥 NEW: for dashboard stats
+import time
+import pandas as pd
+from flask import Flask, request, jsonify, send_file, render_template, send_from_directory
+from flask_cors import CORS
+import firebase_admin
+from firebase_admin import credentials, firestore
+import threading
+import webview
+
+
+# Optional beep (Windows)
+try:
+    import winsound
+except ImportError:
+    winsound = None
+
+
+# -----------------------------
+# 🔥 CONFIG - NEW: ISSUE DURATION
+# -----------------------------
+ISSUE_DURATION_DAYS = 14  # 14 days loan period
+MAX_ISSUED_PER_STUDENT = 3  # ✅ NEW: Max 3 active issues per student
+EXPORT_DIR = Path.home() / "Documents" / "KSKCET_Library_Exports"
+EXPORT_DIR.mkdir(parents=True, exist_ok=True)
+
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+FIREBASE_KEY_PATH = os.path.join(BASE_DIR, "firebase_key.json")
+
+
+# 🔥 SCAN HISTORY - keep last 20 scans globally
+LATEST_SCANS = deque(maxlen=20)
+
+
+app = Flask(
+    __name__,
+    template_folder=os.path.join(BASE_DIR, "templates"),
+    static_folder=os.path.join(BASE_DIR, "static")
+)
+
+
+# ✅ Allow both /path and /path/ (avoid 404 due to trailing slash)
+app.url_map.strict_slashes = False
+
+
+CORS(app)
+
+
+# -----------------------------
+# FIREBASE INIT
+# -----------------------------
+if not firebase_admin._apps:
+    cred = credentials.Certificate(FIREBASE_KEY_PATH)
+    firebase_admin.initialize_app(cred)
+
+
+db = firestore.client()
+
+
+COL_BOOKS = "books"
+COL_STUDENTS = "students"
+COL_TXN = "transactions"
+
+
+# -----------------------------
+# HELPERS
+# -----------------------------
+def now_iso():
+    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def beep_ok():
+    """Beep sound for scan success / actions."""
+    if winsound:
+        try:
+            winsound.Beep(1200, 120)  # freq, duration ms
+        except:
+            pass
+
+
+def norm_id(v: str) -> str:
+    """Normalize IDs (book_id, roll_no) safe."""
+    if v is None:
+        return ""
+    v = str(v).strip()
+    v = re.sub(r"\s+", "", v)
+    return v
+
+
+def safe_int(v, default=0):
+    try:
+        return int(v)
+    except:
+        return default
+
+
+def ok(data=None, message="ok"):
+    return jsonify({"status": "ok", "message": message, "data": data})
+
+
+def err(message="error", code=400, extra=None):
+    payload = {"status": "error", "message": message}
+    if extra is not None:
+        payload["extra"] = extra
+    return jsonify(payload), code
+
+
+def get_book(book_id: str):
+    doc = db.collection(COL_BOOKS).document(book_id).get()
+    return doc.to_dict() if doc.exists else None
+
+
+def get_student(roll_no: str):
+    doc = db.collection(COL_STUDENTS).document(roll_no).get()
+    return doc.to_dict() if doc.exists else None
+
+
+# 🔥 NEW: OVERDUE CALCULATOR
+def calc_is_overdue(status, due_date_str):
+    """Calculate if transaction is overdue based on status and due_date."""
+    if (status or "").upper() != "ISSUED":
+        return False
+    if not due_date_str:
+        return False
+    try:
+        due = datetime.strptime(due_date_str, "%Y-%m-%d").date()
+        today = datetime.now().date()
+        return due < today
+    except:
+        return False
+
+
+# =========================================================
+# ✅ EXPORT EXCEL: BOOKS / STUDENTS / TRANSACTIONS (CLEAN COLUMNS)
+# =========================================================
+def _pick_cols(rows, cols, defaults=None):
+    """
+    rows: list[dict]
+    cols: list[str] -> output columns in exact order
+    defaults: dict -> default values for missing keys
+    """
+    defaults = defaults or {}
+    out = []
+    for r in rows:
+        r = r or {}
+        item = {}
+        for c in cols:
+            item[c] = r.get(c, defaults.get(c, ""))
+        out.append(item)
+    return pd.DataFrame(out, columns=cols)
+
+
+# ✅ robust excel writer + correct mimetype (already recommended)
+def export_df_to_excel(df: pd.DataFrame, filename: str) -> str:
+    filepath = EXPORT_DIR / filename
+    df.to_excel(filepath, index=False, engine="openpyxl")
+    return str(filepath)
+
+
+def send_export(path: str):
+    return send_file(
+        path,
+        as_attachment=True,
+        download_name=os.path.basename(path),
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+
+
+# -----------------------------
+# PAGES (UI)
+# -----------------------------
+@app.route("/")
+def page_home():
+    return render_template("index.html")
+
+
+@app.route("/index.html")
+def page_home_alias():
+    return render_template("index.html")
+
+
+@app.route("/books")
+def page_books():
+    return render_template("book_registry.html")
+
+
+@app.route("/students")
+def page_students():
+    return render_template("student_registry.html")
+
+
+@app.route("/transactions")
+def page_transactions():
+    return render_template("transaction.html")
+
+
+# Serve "ksk logo.png" even though HTML references it directly (with space)
+@app.route("/ksk logo.png")
+def ksk_logo():
+    return send_from_directory(app.static_folder, "ksk logo.png")
+
+
+# -----------------------------
+# 🔥 NEW: DASHBOARD OVERVIEW API
+# -----------------------------
+@app.route("/api/dashboard/overview", methods=["GET"])
+def api_dashboard_overview():
+    """
+    Returns real-time department overview:
+    - students: count of students per department
+    - books: sum of available_copies per department
+    """
+    student_counts = defaultdict(int)
+    book_counts = defaultdict(int)
+
+    # Students per dept
+    for doc in db.collection(COL_STUDENTS).stream():
+        s = doc.to_dict() or {}
+        dept = (s.get("department") or "").strip().upper()
+        if dept:
+            student_counts[dept] += 1
+
+    # Books per dept (sum copies)
+    for doc in db.collection(COL_BOOKS).stream():
+        b = doc.to_dict() or {}
+        dept = (b.get("department") or "").strip().upper()
+        if dept:
+            book_counts[dept] += int(b.get("available_copies") or 0)
+
+    # Merge + sort
+    all_depts = sorted(set(student_counts.keys()) | set(book_counts.keys()))
+    out = []
+    for d in all_depts:
+        out.append({
+            "name": d,
+            "students": student_counts.get(d, 0),
+            "books": book_counts.get(d, 0),
+        })
+
+    return jsonify({"success": True, "depts": out})
+
+
+# -----------------------------
+# 🔥 UPDATED: HTML COMPAT API (for book_registry.html) - UPDATED WITH PUT/DELETE
+# -----------------------------
+@app.route("/api/books", methods=["GET"])
+def api_books_list():
+    docs = db.collection(COL_BOOKS).stream()
+    rows = []
+    for d in docs:
+        b = d.to_dict() or {}
+        # normalize keys for your HTML
+        rows.append({
+            "book_id": b.get("book_id") or d.id,
+            "title": b.get("book_name") or b.get("title") or "",
+            "author": b.get("author") or "",
+            "department": b.get("department") or "",
+            "available_copies": int(b.get("available_copies") or b.get("total_copies") or 0),
+            "total_copies": int(b.get("total_copies") or b.get("available_copies") or 0),
+        })
+    return jsonify(rows)  # IMPORTANT: must be array (not wrapper)
+
+
+@app.route("/api/books", methods=["POST"])
+def api_books_add():
+    payload = request.get_json(silent=True) or {}
+
+    book_id = norm_id(payload.get("book_id"))
+    title = (payload.get("title") or "").strip()        # HTML sends "title"
+    author = (payload.get("author") or "").strip()
+    department = (payload.get("department") or "").strip()
+    total_copies = safe_int(payload.get("total_copies"), 0)
+
+    if not book_id or not title or not author or not department or total_copies <= 0:
+        return jsonify({"error": "Please fill all fields"}), 400
+
+    existing = get_book(book_id)
+    if existing:
+        new_qty = safe_int(existing.get("available_copies"), 0) + total_copies
+        db.collection(COL_BOOKS).document(book_id).set({
+            "book_id": book_id,
+            "book_name": title,
+            "author": author,
+            "department": department,
+            "available_copies": new_qty,
+            "updated_at": now_iso()
+        }, merge=True)
+    else:
+        db.collection(COL_BOOKS).document(book_id).set({
+            "book_id": book_id,
+            "book_name": title,
+            "author": author,
+            "department": department,
+            "available_copies": total_copies,
+            "created_at": now_iso(),
+            "updated_at": now_iso()
+        })
+
+    beep_ok()
+    return jsonify({"success": True})
+
+
+# 🔥 NEW: HTML COMPAT API - UPDATE BOOK (PUT /api/books/<book_id>)
+@app.route("/api/books/<book_id>", methods=["PUT"])
+def api_books_update(book_id):
+    book_id = norm_id(book_id)
+    b = get_book(book_id)
+    if not b:
+        return jsonify({"error": "book_not_found"}), 404
+
+    payload = request.get_json(silent=True) or {}
+    update = {}
+
+    # HTML uses title -> map to book_name
+    if payload.get("title") is not None:
+        update["book_name"] = str(payload.get("title") or "").strip()
+
+    if payload.get("author") is not None:
+        update["author"] = str(payload.get("author") or "").strip()
+
+    if payload.get("department") is not None:
+        update["department"] = str(payload.get("department") or "").strip()
+
+    if payload.get("total_copies") is not None:
+        # treat as available_copies update (you can change logic if you keep total separately)
+        update["available_copies"] = safe_int(payload.get("total_copies"), safe_int(b.get("available_copies"), 0))
+
+    if not update:
+        return jsonify({"error": "no_fields_to_update"}), 400
+
+    update["updated_at"] = now_iso()
+    db.collection(COL_BOOKS).document(book_id).update(update)
+    beep_ok()
+    return jsonify({"success": True})
+
+
+# 🔥 NEW: HTML COMPAT API - DELETE BOOK (DELETE /api/books/<book_id>)
+@app.route("/api/books/<book_id>", methods=["DELETE"])
+def api_books_delete(book_id):
+    book_id = norm_id(book_id)
+
+    b = get_book(book_id)
+    if not b:
+        return jsonify({"error": "book_not_found"}), 404
+
+    # block delete if active issue exists (same as your /books/delete safety)
+    active = db.collection(COL_TXN).where("book_id", "==", book_id).where("status", "==", "ISSUED").limit(1).stream()
+    if any(True for _ in active):
+        return jsonify({"error": "cannot_delete_book_active_issue_exists"}), 409
+
+    db.collection(COL_BOOKS).document(book_id).delete()
+    beep_ok()
+    return jsonify({"success": True})
+
+
+# 🔥 ✅ UPDATED: DUAL/TRIPLE ENDPOINT + PRIORITY FIRESTORE → OPENLIBRARY SCAN
+@app.route("/api/books/scan", methods=["POST", "OPTIONS"])
+@app.route("/api/books/scan/", methods=["POST", "OPTIONS"])
+@app.route("/books/scan", methods=["POST", "OPTIONS"])  # legacy alias
+def api_books_scan():
+    # ✅ CORS preflight
+    if request.method == "OPTIONS":
+        return ("", 204)
+
+    payload = request.get_json(silent=True) or {}
+    code = norm_id(payload.get("isbn") or payload.get("content") or payload.get("text") or "")
+
+    if not code:
+        return jsonify({"success": False, "error": "ISBN required"}), 400
+
+    # ✅ 1) FIRST: Check Firestore (registered books)
+    b = get_book(code)
+    if b:
+        return jsonify({
+            "success": True,
+            "source": "db",
+            "book": {
+                "isbn": code,
+                "book_name": b.get("book_name"),
+                "author": b.get("author"),
+            }
+        })
+
+    # ✅ 2) SECOND: Try OpenLibrary (online lookup)
+    try:
+        url = "https://openlibrary.org/api/books"
+        params = {"bibkeys": f"ISBN:{code}", "format": "json", "jscmd": "data"}
+        r = requests.get(url, params=params, timeout=8)
+        data = r.json() if r.ok else {}
+
+        key = f"ISBN:{code}"
+        if key not in data:
+            # not found online either
+            return jsonify({
+                "success": False,
+                "error": "Book not found in DB / OpenLibrary",
+                "isbn": code
+            }), 404
+
+        ob = data[key] or {}
+        title = (ob.get("title") or "").strip()
+
+        # authors list -> string
+        authors_list = ob.get("authors") or []
+        authors = ", ".join([(a.get("name") or "").strip() for a in authors_list]).strip(", ")
+
+        # fallback author field if authors missing
+        if not authors:
+            authors = (ob.get("by_statement") or "").strip()
+
+        beep_ok()
+        return jsonify({
+            "success": True,
+            "source": "openlibrary",
+            "book": {
+                "isbn": code,
+                "book_name": title,     # ✅ frontend compatible
+                "author": authors       # ✅ frontend compatible
+            }
+        })
+    except Exception as e:
+        return jsonify({"success": False, "error": f"Scan lookup failed: {str(e)}"}), 500
+
+
+# -----------------------------
+# 🔥 SCAN HISTORY ENDPOINT
+# -----------------------------
+@app.route("/latest_scan", methods=["GET"])
+def latest_scan():
+    """Get latest scan - client sends ?after=<timestamp>"""
+    after = request.args.get("after", type=float) or 0.0
+
+    if not LATEST_SCANS:
+        return jsonify({"found": False})
+
+    item = LATEST_SCANS[0]
+    if item["ts"] <= after:
+        return jsonify({"found": False})
+
+    return jsonify({"found": True, "scan": item})
+
+
+# -----------------------------
+# BINARY EYE SCAN ENDPOINT (UPDATED WITH HISTORY)
+# -----------------------------
+@app.route("/scan", methods=["POST"])
+def scan_receiver():
+    """
+    Binary Eye sends something like:
+    {"content":"9780316346627","raw":"...","format":"EAN_13","timestamp":"..."}
+    We'll return the extracted scanned text + store in history.
+    """
+    data = request.get_json(silent=True) or {}
+    scanned = data.get("content") or data.get("text") or data.get("barcode") or ""
+    scanned = str(scanned).strip()
+
+    if not scanned:
+        # sometimes Binary Eye sends raw string
+        raw = request.data.decode("utf-8", errors="ignore").strip()
+        try:
+            j = json.loads(raw)
+            scanned = (j.get("content") or j.get("text") or "").strip()
+        except:
+            scanned = raw
+
+    scanned = scanned.strip()
+    if scanned:
+        # 🔥 STORE IN SCAN HISTORY
+        LATEST_SCANS.appendleft({
+            "value": scanned,
+            "ts": time.time()
+        })
+        beep_ok()
+        return ok({"scanned": scanned}, "scan_received")
+
+    return err("no_scan_data", 400)
+
+
+# =========================================================
+# BOOKS CRUD (original endpoints kept for backward compat)
+# =========================================================
+@app.route("/books/add", methods=["POST"])
+def add_book():
+    payload = request.get_json(silent=True) or {}
+
+    book_id = norm_id(payload.get("book_id"))
+    book_name = (payload.get("book_name") or "").strip()
+    author = (payload.get("author") or "").strip()
+    department = (payload.get("department") or "").strip()
+    available_copies = safe_int(payload.get("available_copies"), 0)
+
+    if not book_id:
+        return err("book_id_required")
+    if not book_name:
+        return err("book_name_required")
+
+    existing = get_book(book_id)
+    if existing:
+        new_copies = safe_int(existing.get("available_copies"), 0) + available_copies
+        db.collection(COL_BOOKS).document(book_id).update({
+            "book_name": book_name or existing.get("book_name"),
+            "author": author or existing.get("author"),
+            "department": department or existing.get("department"),
+            "available_copies": new_copies,
+            "updated_at": now_iso()
+        })
+        beep_ok()
+        return ok({"book_id": book_id, "available_copies": new_copies}, "book_updated_existing")
+
+    db.collection(COL_BOOKS).document(book_id).set({
+        "book_id": book_id,
+        "book_name": book_name,
+        "author": author,
+        "department": department,
+        "available_copies": available_copies,
+        "created_at": now_iso(),
+        "updated_at": now_iso()
+    })
+    beep_ok()
+    return ok({"book_id": book_id}, "book_added")
+
+
+@app.route("/books/list", methods=["GET"])
+def list_books():
+    dept = (request.args.get("department") or "").strip()
+    q = db.collection(COL_BOOKS)
+    if dept:
+        q = q.where("department", "==", dept)
+    docs = q.stream()
+    out = [d.to_dict() for d in docs]
+    return ok(out, "books_list")
+
+
+@app.route("/books/get/<book_id>", methods=["GET"])
+def get_book_api(book_id):
+    book_id = norm_id(book_id)
+    b = get_book(book_id)
+    if not b:
+        return err("book_not_found", 409)
+    return ok(b, "book_found")
+
+
+@app.route("/books/edit/<book_id>", methods=["PUT"])
+def edit_book(book_id):
+    book_id = norm_id(book_id)
+    b = get_book(book_id)
+    if not b:
+        return err("book_not_found", 404)
+
+    payload = request.get_json(silent=True) or {}
+    update = {}
+
+    for k in ["book_name", "author", "department"]:
+        if payload.get(k) is not None:
+            update[k] = str(payload.get(k)).strip()
+
+    if payload.get("available_copies") is not None:
+        update["available_copies"] = safe_int(payload.get("available_copies"), b.get("available_copies", 0))
+
+    if not update:
+        return err("no_fields_to_update")
+
+    update["updated_at"] = now_iso()
+    db.collection(COL_BOOKS).document(book_id).update(update)
+    beep_ok()
+    return ok({"book_id": book_id, "updated": update}, "book_updated")
+
+
+@app.route("/books/delete/<book_id>", methods=["DELETE"])
+def delete_book(book_id):
+    book_id = norm_id(book_id)
+    b = get_book(book_id)
+    if not b:
+        return err("book_not_found", 404)
+
+    # Optional safety: block delete if active issue exists
+    active = db.collection(COL_TXN).where("book_id", "==", book_id).where("status", "==", "ISSUED").limit(1).stream()
+    if any(True for _ in active):
+        return err("cannot_delete_book_active_issue_exists", 409)
+
+    db.collection(COL_BOOKS).document(book_id).delete()
+    beep_ok()
+    return ok({"book_id": book_id}, "book_deleted")
+
+
+# =========================================================
+# STUDENTS CRUD + EXCEL UPLOAD
+# =========================================================
+@app.route("/students/add", methods=["POST"])
+def add_student():
+    payload = request.get_json(silent=True) or {}
+
+    roll_no = norm_id(payload.get("roll_no"))
+    reg_no = (payload.get("reg_no") or "").strip()
+    name = (payload.get("name") or "").strip()
+    department = (payload.get("department") or "").strip()
+    academic_year = (payload.get("academic_year") or "").strip()
+
+    if not roll_no:
+        return err("roll_no_required")
+    if not name:
+        return err("name_required")
+
+    db.collection(COL_STUDENTS).document(roll_no).set({
+        "roll_no": roll_no,
+        "reg_no": reg_no,
+        "name": name,
+        "department": department,
+        "academic_year": academic_year,
+        "created_at": now_iso(),
+        "updated_at": now_iso()
+    }, merge=True)
+    beep_ok()
+    return ok({"roll_no": roll_no}, "student_added_or_updated")
+
+
+@app.route("/students/list", methods=["GET"])
+def list_students():
+    dept = (request.args.get("department") or "").strip()
+    q = db.collection(COL_STUDENTS)
+    if dept:
+        q = q.where("department", "==", dept)
+    docs = q.stream()
+    out = [d.to_dict() for d in docs]
+    return ok(out, "students_list")
+
+
+@app.route("/students/get/<roll_no>", methods=["GET"])
+def get_student_api(roll_no):
+    roll_no = norm_id(roll_no)
+    s = get_student(roll_no)
+    if not s:
+        return err("student_not_found", 404)
+    return ok(s, "student_found")
+
+
+@app.route("/students/edit/<roll_no>", methods=["PUT"])
+def edit_student(roll_no):
+    roll_no = norm_id(roll_no)
+    s = get_student(roll_no)
+    if not s:
+        return err("student_not_found", 404)
+
+    payload = request.get_json(silent=True) or {}
+    update = {}
+    for k in ["reg_no", "name", "department", "academic_year"]:
+        if payload.get(k) is not None:
+            update[k] = str(payload.get(k)).strip()
+
+    if not update:
+        return err("no_fields_to_update")
+
+    update["updated_at"] = now_iso()
+    db.collection(COL_STUDENTS).document(roll_no).update(update)
+    beep_ok()
+    return ok({"roll_no": roll_no, "updated": update}, "student_updated")
+
+
+@app.route("/students/delete/<roll_no>", methods=["DELETE"])
+def delete_student(roll_no):
+    roll_no = norm_id(roll_no)
+    s = get_student(roll_no)
+    if not s:
+        return err("student_not_found", 404)
+
+    active = db.collection(COL_TXN).where("roll_no", "==", roll_no).where("status", "==", "ISSUED").limit(1).stream()
+    if any(True for _ in active):
+        return err("cannot_delete_student_active_issue_exists", 409)
+
+    db.collection(COL_STUDENTS).document(roll_no).delete()
+    beep_ok()
+    return ok({"roll_no": roll_no}, "student_deleted")
+
+
+@app.route("/students/upload_excel", methods=["POST"])
+def upload_students_excel():
+    if "file" not in request.files:
+        return err("file_required")
+
+    f = request.files["file"]
+    if not f.filename.lower().endswith((".xlsx", ".xls")):
+        return err("upload_xlsx_only")
+
+    df = pd.read_excel(f)
+    df.columns = [c.strip().lower() for c in df.columns]
+
+    required = ["roll_no", "reg_no", "name", "department", "academic_year"]
+    missing = [c for c in required if c not in df.columns]
+    if missing:
+        return err("missing_columns", extra={"missing": missing})
+
+    inserted = 0
+    updated = 0
+    errors = []
+
+    for idx, row in df.iterrows():
+        roll_no = norm_id(row.get("roll_no"))
+        name = str(row.get("name") or "").strip()
+
+        if not roll_no or not name:
+            errors.append({"row": int(idx) + 2, "error": "roll_no/name empty"})
+            continue
+
+        doc_ref = db.collection(COL_STUDENTS).document(roll_no)
+        exists = doc_ref.get().exists
+
+        doc_ref.set({
+            "roll_no": roll_no,
+            "reg_no": str(row.get("reg_no") or "").strip(),
+            "name": name,
+            "department": str(row.get("department") or "").strip(),
+            "academic_year": str(row.get("academic_year") or "").strip(),
+            "updated_at": now_iso(),
+            "created_at": now_iso() if not exists else firestore.DELETE_FIELD
+        }, merge=True)
+
+        if exists:
+            updated += 1
+        else:
+            inserted += 1
+
+    beep_ok()
+    return ok({
+        "inserted": inserted,
+        "updated": updated,
+        "errors": errors[:50]  # keep short
+    }, "students_excel_uploaded")
+
+
+# =========================================================
+# 🔥 UPDATED: TRANSACTIONS: ISSUE / RETURN WITH DUE DATES + STUDENT LIMIT
+# =========================================================
+@app.route("/txn/issue", methods=["POST"])
+def issue_book():
+    payload = request.get_json(silent=True) or {}
+    roll_no = norm_id(payload.get("roll_no"))
+    book_id = norm_id(payload.get("book_id"))
+
+    if not roll_no or not book_id:
+        return err("roll_no_and_book_id_required")
+
+    s = get_student(roll_no)
+    if not s:
+        return err("student_not_found", 404)
+
+    b = get_book(book_id)
+    if not b:
+        return err("book_not_registered", 404)
+
+    if safe_int(b.get("available_copies"), 0) <= 0:
+        return err("no_copies_available", 409)
+
+    # ✅ LIMIT: student max 3 active issues
+    active_issues = db.collection(COL_TXN) \
+        .where("roll_no", "==", roll_no) \
+        .where("status", "==", "ISSUED") \
+        .stream()
+
+    active_count = sum(1 for _ in active_issues)
+
+    if active_count >= MAX_ISSUED_PER_STUDENT:
+        return err(
+            f"Reached your limit ({MAX_ISSUED_PER_STUDENT}). Return your book to borrow again.",
+            409,
+            extra={"code": "limit_reached", "active_issued": active_count, "limit": MAX_ISSUED_PER_STUDENT}
+        )
+
+    existing = db.collection(COL_TXN)\
+        .where("roll_no", "==", roll_no)\
+        .where("book_id", "==", book_id)\
+        .where("status", "==", "ISSUED")\
+        .limit(1).stream()
+    if any(True for _ in existing):
+        return err("already_issued_to_same_student", 409)
+
+    # 🔥 NEW: CALCULATE DUE DATE (14 days)
+    issued_dt = datetime.now()
+    due_dt = issued_dt + timedelta(days=ISSUE_DURATION_DAYS)
+    issued_at = issued_dt.strftime("%Y-%m-%d %H:%M:%S")
+    due_date = due_dt.strftime("%Y-%m-%d")  # Store as YYYY-MM-DD
+
+    txn_ref = db.collection(COL_TXN).document()
+    txn_ref.set({
+        "txn_id": txn_ref.id,
+        "roll_no": roll_no,
+        "book_id": book_id,
+        "student_name": s.get("name"),
+        "student_department": s.get("department"),
+        "book_name": b.get("book_name"),
+        "book_department": b.get("department"),
+        "status": "ISSUED",
+        "issued_at": issued_at,     # Full timestamp
+        "due_date": due_date,       # YYYY-MM-DD for overdue calc
+        "returned_at": ""
+    })
+
+    db.collection(COL_BOOKS).document(book_id).update({
+        "available_copies": safe_int(b.get("available_copies"), 0) - 1,
+        "updated_at": now_iso()
+    })
+
+    beep_ok()
+    return ok({"txn_id": txn_ref.id, "due_date": due_date}, "book_issued")
+
+
+@app.route("/txn/return", methods=["POST"])
+def return_book():
+    payload = request.get_json(silent=True) or {}
+    roll_no = norm_id(payload.get("roll_no"))
+    book_id = norm_id(payload.get("book_id"))
+
+    if not roll_no or not book_id:
+        return err("roll_no_and_book_id_required")
+
+    b = get_book(book_id)
+    if not b:
+        return err("book_not_registered", 404)
+
+    q = db.collection(COL_TXN)\
+        .where("roll_no", "==", roll_no)\
+        .where("book_id", "==", book_id)\
+        .where("status", "==", "ISSUED")\
+        .limit(1).stream()
+
+    txn_doc = None
+    for d in q:
+        txn_doc = d
+        break
+
+    if not txn_doc:
+        return err("no_active_issue_found", 404)
+
+    db.collection(COL_TXN).document(txn_doc.id).update({
+        "status": "RETURNED",
+        "returned_at": now_iso()
+    })
+
+    db.collection(COL_BOOKS).document(book_id).update({
+        "available_copies": safe_int(b.get("available_copies"), 0) + 1,
+        "updated_at": now_iso()
+    })
+
+    beep_ok()
+    return ok({"txn_id": txn_doc.id}, "book_returned")
+
+
+@app.route("/txn/list", methods=["GET"])
+def list_txn():
+    status = (request.args.get("status") or "").strip()
+    q = db.collection(COL_TXN)
+    if status:
+        q = q.where("status", "==", status)
+    docs = q.stream()
+    
+    # 🔥 NEW: Add is_overdue to each transaction
+    rows = []
+    for d in docs:
+        r = d.to_dict()
+        r["is_overdue"] = calc_is_overdue(r.get("status"), r.get("due_date"))
+        rows.append(r)
+    
+    return ok(rows, "transactions_list")
+
+
+# ------------------------- 
+# 📚 BOOKS EXPORT (UPDATED WITH _pick_cols)
+# -------------------------
+BOOK_COLS = ["book_id", "book_name", "author", "department", "available_copies"]
+
+
+@app.route("/export/books", methods=["GET"])
+def export_books_all():
+    try:
+        docs = db.collection(COL_BOOKS).stream()
+        rows = []
+        for d in docs:
+            b = d.to_dict() or {}
+            # normalize book_id always
+            b["book_id"] = b.get("book_id") or d.id
+            rows.append(b)
+
+        df = _pick_cols(rows, BOOK_COLS, defaults={"available_copies": 0})
+        path = export_df_to_excel(df, f"BOOKS_ALL_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx")
+        return send_export(path)
+    except Exception as e:
+        return err("export_failed", 500, extra={"reason": str(e)})
+
+
+@app.route("/export/books/<department>", methods=["GET"])
+def export_books_dept(department):
+    try:
+        department = str(department).strip()
+        docs = db.collection(COL_BOOKS).where("department", "==", department).stream()
+
+        rows = []
+        for d in docs:
+            b = d.to_dict() or {}
+            b["book_id"] = b.get("book_id") or d.id
+            rows.append(b)
+
+        df = _pick_cols(rows, BOOK_COLS, defaults={"available_copies": 0})
+        path = export_df_to_excel(df, f"BOOKS_{department}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx")
+        return send_export(path)
+    except Exception as e:
+        return err("export_failed", 500, extra={"reason": str(e)})
+
+
+# ------------------------- 
+# 🎓 STUDENTS EXPORT (UPDATED WITH _pick_cols)
+# -------------------------
+STUDENT_COLS = ["roll_no", "reg_no", "name", "department", "academic_year"]
+
+
+@app.route("/export/students", methods=["GET"])
+def export_students_all():
+    try:
+        docs = db.collection(COL_STUDENTS).stream()
+        rows = []
+        for d in docs:
+            s = d.to_dict() or {}
+            s["roll_no"] = s.get("roll_no") or d.id
+            rows.append(s)
+
+        df = _pick_cols(rows, STUDENT_COLS)
+        path = export_df_to_excel(df, f"STUDENTS_ALL_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx")
+        return send_export(path)
+    except Exception as e:
+        return err("export_failed", 500, extra={"reason": str(e)})
+
+
+@app.route("/export/students/<department>", methods=["GET"])
+def export_students_dept(department):
+    try:
+        department = str(department).strip()
+        docs = db.collection(COL_STUDENTS).where("department", "==", department).stream()
+
+        rows = []
+        for d in docs:
+            s = d.to_dict() or {}
+            s["roll_no"] = s.get("roll_no") or d.id
+            rows.append(s)
+
+        df = _pick_cols(rows, STUDENT_COLS)
+        path = export_df_to_excel(df, f"STUDENTS_{department}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx")
+        return send_export(path)
+    except Exception as e:
+        return err("export_failed", 500, extra={"reason": str(e)})
+
+
+# ------------------------- 
+# 🔄 TRANSACTIONS EXPORT (NEW!)
+# -------------------------
+TXN_COLS = [
+    "txn_id", "roll_no", "student_name", "student_department",
+    "book_id", "book_name", "book_department",
+    "status", "issued_at", "due_date", "returned_at", "is_overdue"
+]
+
+
+@app.route("/export/transactions", methods=["GET"])
+def export_transactions_all():
+    """
+    Optional query:
+      /export/transactions?status=ISSUED
+      /export/transactions?status=RETURNED
+    """
+    try:
+        status = (request.args.get("status") or "").strip().upper()
+        q = db.collection(COL_TXN)
+        if status:
+            q = q.where("status", "==", status)
+
+        docs = q.stream()
+        rows = []
+        for d in docs:
+            t = d.to_dict() or {}
+            t["txn_id"] = t.get("txn_id") or d.id
+            # calculate overdue flag if due_date exists
+            t["is_overdue"] = calc_is_overdue(t.get("status"), t.get("due_date"))
+            rows.append(t)
+
+        df = _pick_cols(rows, TXN_COLS)
+        fname = f"TXN_{status or 'ALL'}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx"
+        path = export_df_to_excel(df, fname)
+        return send_export(path)
+    except Exception as e:
+        return err("export_failed", 500, extra={"reason": str(e)})
+
+
+# 🔥 NEW: EXPORT MANAGEMENT ENDPOINTS
+@app.route("/exports/list", methods=["GET"])
+def list_exports():
+    files = sorted(EXPORT_DIR.glob("*.xlsx"), key=lambda p: p.stat().st_mtime, reverse=True)
+    return ok([{"name": f.name, "path": str(f)} for f in files[:50]], "exports_list")
+
+
+@app.route("/exports/open/<name>", methods=["GET"])
+def open_export(name):
+    safe = os.path.basename(name)  # prevent path traversal
+    path = EXPORT_DIR / safe
+    if not path.exists():
+        return err("file_not_found", 404)
+    return send_export(str(path))
+
+
+@app.route("/health", methods=["GET"])
+def health():
+    return ok({"time": now_iso()}, "running")
+
+
+# -----------------------------
+# PYWEBVIEW LAUNCHER
+# -----------------------------
+def run_flask():
+    app.run(host="0.0.0.0", port=5000, debug=False, threaded=True)
+
+
+if __name__ == "__main__":
+    threading.Thread(target=run_flask, daemon=True).start()
+    time.sleep(1)
+
+    webview.create_window(
+        "KSKCET Library Management",
+        "http://127.0.0.1:5000/",
+        width=1400,
+        height=900
+    )
+    webview.start()

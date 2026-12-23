@@ -1,0 +1,1216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>KSK Library | Circulation Command Center</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+  <style>
+    /* 1. CORE VARIABLES & RESET */
+    :root {
+      --ksk-blue: #004a99;
+      --ksk-blue-light: #005ec2;
+      --ksk-blue-dark: #003366;
+      --ksk-accent: #34d399;
+      --ksk-danger: #ef4444;
+      --ksk-warning: #f59e0b;
+      --ksk-white: #ffffff;
+      --bg-gradient: linear-gradient(135deg, #f8fafc 0%, #e2e8f0 100%);
+      --glass-white: rgba(255, 255, 255, 0.95);
+      --glass-dark: rgba(15, 23, 42, 0.9);
+      --card-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
+      --border-color: #cbd5e1;
+      --text-main: #1e293b;
+      --text-muted: #64748b;
+      --font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: var(--font-family);
+    }
+
+    body {
+      background-color: #f1f5f9;
+      background-image: 
+        radial-gradient(at 0% 0%, rgba(0, 74, 153, 0.05) 0px, transparent 50%),
+        radial-gradient(at 100% 0%, rgba(52, 211, 153, 0.05) 0px, transparent 50%);
+      background-attachment: fixed;
+      color: var(--text-main);
+      overflow-x: hidden;
+      min-height: 100vh;
+      line-height: 1.5;
+    }
+
+    /* 2. CUSTOM SCROLLBAR */
+    ::-webkit-scrollbar { width: 8px; }
+    ::-webkit-scrollbar-track { background: #f1f5f9; }
+    ::-webkit-scrollbar-thumb { background: var(--ksk-blue); border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--ksk-blue-dark); }
+
+    /* 3. LOADER SYSTEM */
+    #loaderOverlay {
+      position: fixed; inset: 0;
+      background: rgba(255, 255, 255, 0.9);
+      z-index: 9999;
+      display: none;
+      justify-content: center;
+      align-items: center;
+      flex-direction: column;
+      backdrop-filter: blur(10px);
+    }
+    .loader-container {
+      position: relative;
+      width: 120px;
+      height: 120px;
+    }
+    .loader-ring {
+      position: absolute;
+      width: 100%;
+      height: 100%;
+      border: 4px solid #e2e8f0;
+      border-top: 4px solid var(--ksk-blue);
+      border-radius: 50%;
+      animation: spin 1s linear infinite;
+    }
+    .loader-logo-inner {
+      position: absolute;
+      top: 50%; left: 50%;
+      transform: translate(-50%, -50%);
+      width: 60px;
+    }
+    @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    .loader-text { 
+      margin-top: 20px; 
+      font-weight: 800; 
+      color: var(--ksk-blue-dark); 
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      font-size: 0.8rem;
+    }
+
+    /* 4. TOPBAR COMMAND CENTER */
+    .topbar {
+      background: var(--ksk-blue-dark);
+      background: linear-gradient(90deg, #001e3c 0%, #004a99 100%);
+      height: 80px;
+      display: flex;
+      align-items: center;
+      padding: 0 40px;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
+      position: sticky;
+      top: 0;
+      z-index: 1000;
+      border-bottom: 2px solid var(--ksk-accent);
+    }
+    .topbar-brand {
+      display: flex;
+      align-items: center;
+      gap: 15px;
+      min-width: 300px;
+    }
+    .topbar-brand img {
+      height: 55px;
+      filter: drop-shadow(0 0 8px rgba(255,255,255,0.3));
+    }
+    .brand-text h1 {
+      color: white;
+      font-size: 1.1rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin-bottom: 2px;
+    }
+    .brand-text p {
+      color: var(--ksk-accent);
+      font-size: 0.7rem;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+
+    .topbar-marquee {
+      flex-grow: 1;
+      margin: 0 40px;
+      background: rgba(0, 0, 0, 0.2);
+      border-radius: 50px;
+      padding: 8px 20px;
+      overflow: hidden;
+      border: 1px solid rgba(255,255,255,0.1);
+    }
+    .marquee-content {
+      white-space: nowrap;
+      display: inline-block;
+      animation: scroll 25s linear infinite;
+      color: #fff;
+      font-weight: 600;
+      font-size: 0.85rem;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+    }
+    @keyframes scroll { 0% { transform: translateX(100%); } 100% { transform: translateX(-100%); } }
+
+    .topbar-status {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+    }
+    .clock-widget {
+      text-align: right;
+      border-left: 2px solid rgba(255,255,255,0.2);
+      padding-left: 20px;
+    }
+    #live-clock { color: white; font-family: 'Courier New', monospace; font-weight: 800; font-size: 1.2rem; }
+    #live-date { color: var(--ksk-accent); font-size: 0.7rem; font-weight: 800; text-transform: uppercase; }
+
+    /* 5. TRANSACTION RIBBON (THE ACTION BAR) */
+    .action-ribbon {
+      background: var(--glass-white);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border-color);
+      padding: 15px 40px;
+      position: sticky;
+      top: 80px;
+      z-index: 999;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.05);
+    }
+    .ribbon-flex {
+      max-width: 1600px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      gap: 15px;
+      flex-wrap: nowrap;
+    }
+    
+    .ribbon-pill {
+      background: #f1f5f9;
+      border: 1px solid var(--border-color);
+      padding: 5px 12px;
+      border-radius: 50px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.7rem;
+      font-weight: 800;
+      color: var(--text-muted);
+    }
+    .status-dot { width: 8px; height: 8px; border-radius: 50%; background: #94a3b8; box-shadow: 0 0 5px rgba(0,0,0,0.1); transition: 0.3s; }
+    .status-active .status-dot { background: var(--ksk-accent); box-shadow: 0 0 10px var(--ksk-accent); }
+
+    .input-wrapper {
+      position: relative;
+      flex: 1;
+      max-width: 250px;
+    }
+    .input-label-mini {
+      position: absolute;
+      top: -8px; left: 12px;
+      background: var(--ksk-white);
+      padding: 0 5px;
+      font-size: 0.6rem;
+      font-weight: 800;
+      color: var(--ksk-blue);
+      text-transform: uppercase;
+      z-index: 1;
+    }
+    .ribbon-input {
+      width: 100%;
+      height: 45px;
+      border: 2px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 0 15px;
+      font-weight: 700;
+      font-size: 0.9rem;
+      transition: all 0.2s;
+      color: var(--text-main);
+    }
+    .ribbon-input:focus {
+      outline: none;
+      border-color: var(--ksk-blue);
+      box-shadow: 0 0 0 4px rgba(0, 74, 153, 0.1);
+      background: white;
+    }
+    
+    .ribbon-select {
+      height: 45px;
+      background: #f8fafc;
+      border: 2px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 0 10px;
+      font-weight: 800;
+      font-size: 0.75rem;
+      cursor: pointer;
+    }
+
+    .btn-action {
+      height: 45px;
+      padding: 0 25px;
+      border-radius: 8px;
+      border: none;
+      font-weight: 800;
+      font-size: 0.8rem;
+      text-transform: uppercase;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      transition: all 0.2s;
+      color: white;
+      white-space: nowrap;
+    }
+    .btn-issue { background: var(--ksk-blue); box-shadow: 0 4px 10px rgba(0, 74, 153, 0.3); }
+    .btn-issue:hover { background: var(--ksk-blue-dark); transform: translateY(-2px); }
+    .btn-return { background: var(--ksk-danger); box-shadow: 0 4px 10px rgba(239, 68, 68, 0.3); }
+    .btn-return:hover { background: #dc2626; transform: translateY(-2px); }
+    .btn-scan { background: #1e293b; color: white; }
+    .btn-scan:hover { background: #000; }
+
+    /* 6. MAIN CONTENT GRID */
+    .main-container {
+      max-width: 1600px;
+      margin: 30px auto;
+      padding: 0 40px;
+      display: grid;
+      grid-template-columns: 350px 1fr;
+      gap: 30px;
+    }
+
+    /* 7. LEFT SIDEBAR: PROFILE & PREVIEW */
+    .profile-card {
+      background: white;
+      border-radius: 16px;
+      padding: 25px;
+      box-shadow: var(--card-shadow);
+      border: 1px solid rgba(0,0,0,0.05);
+      position: sticky;
+      top: 170px;
+    }
+    .section-header-mini {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 20px;
+      border-bottom: 2px solid #f1f5f9;
+      padding-bottom: 10px;
+    }
+    .section-header-mini span {
+      font-weight: 800;
+      text-transform: uppercase;
+      font-size: 0.75rem;
+      letter-spacing: 1px;
+      color: var(--ksk-blue-dark);
+    }
+
+    .info-display {
+      background: #f8fafc;
+      border-radius: 12px;
+      padding: 15px;
+      margin-bottom: 15px;
+      border: 1px solid #e2e8f0;
+      display: none; /* Controlled by logic */
+    }
+    .info-display h2 { font-size: 1rem; font-weight: 800; color: var(--ksk-blue-dark); margin-bottom: 5px; text-transform: uppercase; }
+    .info-display p { font-size: 0.75rem; font-weight: 700; color: var(--text-muted); }
+    .active-books-badge {
+      margin-top: 10px;
+      padding: 5px 10px;
+      background: #e0e7ff;
+      border-radius: 6px;
+      font-size: 0.65rem;
+      font-weight: 800;
+      color: var(--ksk-blue);
+      display: block;
+    }
+
+    .book-preview-card {
+      background: #fff;
+      border: 2px dashed #cbd5e1;
+      border-radius: 12px;
+      padding: 20px;
+      text-align: center;
+      transition: 0.3s;
+    }
+    .book-preview-card.active { border-color: var(--ksk-accent); background: #f0fdf4; border-style: solid; }
+    .book-preview-card img {
+      width: 120px;
+      height: 160px;
+      object-fit: cover;
+      border-radius: 4px;
+      box-shadow: 0 10px 15px -3px rgba(0,0,0,0.1);
+      margin-bottom: 15px;
+      background: #f1f5f9;
+    }
+    .book-title { font-weight: 800; font-size: 0.9rem; color: #1e293b; margin-bottom: 4px; }
+    .book-author { font-size: 0.75rem; font-weight: 600; color: var(--text-muted); }
+
+    /* 8. RIGHT CONTENT: DASHBOARD & TABLE */
+    .stats-row {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 20px;
+      margin-bottom: 25px;
+    }
+    .stat-card {
+      background: white;
+      padding: 25px;
+      border-radius: 16px;
+      box-shadow: var(--card-shadow);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      cursor: pointer;
+      transition: transform 0.2s, box-shadow 0.2s;
+      border-left: 5px solid var(--ksk-blue);
+    }
+    .stat-card:hover { transform: translateY(-5px); box-shadow: 0 20px 25px -5px rgba(0,0,0,0.1); }
+    .stat-card.overdue { border-left-color: var(--ksk-danger); }
+    .stat-card h3 { font-size: 0.75rem; font-weight: 800; text-transform: uppercase; color: var(--text-muted); letter-spacing: 1px; }
+    .stat-card .value { font-size: 2.5rem; font-weight: 900; color: var(--ksk-blue-dark); font-family: 'Courier New', monospace; }
+    .stat-card.overdue .value { color: var(--ksk-danger); }
+
+    .table-container {
+      background: white;
+      border-radius: 16px;
+      box-shadow: var(--card-shadow);
+      overflow: hidden;
+      border: 1px solid rgba(0,0,0,0.05);
+    }
+    .table-header {
+      background: #f8fafc;
+      padding: 20px 30px;
+      border-bottom: 1px solid #e2e8f0;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .table-title { font-weight: 800; color: var(--ksk-blue-dark); text-transform: uppercase; font-size: 0.9rem; letter-spacing: 1px; }
+    
+    .filter-tools { display: flex; gap: 10px; align-items: center; }
+    .filter-tools select { height: 35px; padding: 0 10px; border-radius: 6px; border: 1px solid #e2e8f0; font-size: 0.75rem; font-weight: 700; }
+    .btn-export { height: 35px; background: #166534; color: white; padding: 0 15px; border-radius: 6px; font-weight: 700; font-size: 0.75rem; text-decoration: none; display: flex; align-items: center; gap: 8px; border: none; cursor: pointer; }
+
+    table { width: 100%; border-collapse: collapse; }
+    th { background: #f1f5f9; padding: 15px 25px; text-align: left; font-size: 0.7rem; font-weight: 800; color: var(--text-muted); text-transform: uppercase; border-bottom: 2px solid #e2e8f0; }
+    td { padding: 15px 25px; font-size: 0.85rem; font-weight: 700; color: var(--text-main); border-bottom: 1px solid #f1f5f9; }
+    tr:hover td { background: #f0f7ff; }
+
+    /* STATUS BADGES */
+    .badge { padding: 4px 10px; border-radius: 4px; font-size: 0.65rem; font-weight: 900; text-transform: uppercase; display: inline-block; }
+    .badge-active { background: #dcfce7; color: #166534; }
+    .badge-overdue { background: #fee2e2; color: #991b1b; }
+    .badge-returned { background: #f1f5f9; color: #475569; }
+
+    /* 9. NOTIFICATIONS */
+    .system-notification {
+      position: fixed; top: 100px; right: 40px;
+      width: 350px; padding: 20px;
+      background: white;
+      border-radius: 12px;
+      box-shadow: 0 20px 25px -5px rgba(0,0,0,0.2);
+      z-index: 10000;
+      transform: translateX(450px);
+      transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+      border-left: 6px solid var(--ksk-blue);
+      display: flex; flex-direction: column; gap: 5px;
+    }
+    .notification-visible { transform: translateX(0); }
+    .nt-success { border-left-color: var(--ksk-accent); background: #f0fdf4; }
+    .nt-error { border-left-color: var(--ksk-danger); background: #fef2f2; }
+    .nt-warning { border-left-color: var(--ksk-warning); background: #fffbeb; }
+    .nt-title { font-weight: 900; font-size: 0.85rem; text-transform: uppercase; color: #1e293b; }
+    .nt-body { font-size: 0.8rem; font-weight: 600; color: #475569; }
+
+    /* UTILS */
+    .warning-banner { background: #fffbeb; color: #92400e; padding: 12px; border: 1px solid #fde68a; border-radius: 8px; margin-bottom: 20px; text-align: center; font-weight: 800; font-size: 0.8rem; display: none; }
+    .footer-mark { margin-top: 40px; text-align: right; font-weight: 900; font-size: 0.7rem; color: var(--ksk-blue); opacity: 0.7; letter-spacing: 1px; }
+
+    @media (max-width: 1200px) {
+      .main-container { grid-template-columns: 1fr; }
+      .profile-card { position: static; }
+      .ribbon-flex { flex-wrap: wrap; }
+      .input-wrapper { max-width: 100%; }
+    }
+  
+/* ================================
+   ✅ Staff Registry Theme Overlay
+   (UI ONLY - logic unchanged)
+   ================================ */
+:root{
+  --ksk-blue:#004a99;
+  --ksk-dark-blue:#003366;
+  --ksk-accent:#34d399;
+  --ksk-danger:#ef4444;
+  --ksk-warning:#f59e0b;
+  --bg-glass:rgba(255,255,255,0.95);
+  --border-color:#cbd5e1;
+  --text-main:#1e293b;
+  --text-muted:#64748b;
+}
+
+body{
+  font-family:'Segoe UI',Tahoma,Geneva,Verdana,sans-serif;
+  margin:0;
+  background-color:#ffffff;
+  background-image:
+    linear-gradient(rgba(255,255,255,0.84), rgba(255,255,255,0.84)),
+    url('ksk logo.png');
+  background-attachment:fixed;
+  background-position:center;
+  background-repeat:no-repeat;
+  background-size:50%;
+  color:var(--text-main);
+}
+
+.topbar{
+  background-color:var(--ksk-blue-dark);
+  background:linear-gradient(90deg,#001e3c 0%, #004a99 100%);
+  height:80px;
+  display:flex;
+  align-items:center;
+  padding:0 30px;
+  border-bottom:2px solid var(--ksk-accent);
+  box-shadow:0 4px 20px rgba(0,0,0,0.18);
+  position:sticky;
+  top:0;
+  z-index:1000;
+}
+
+.topbar img{
+  height:60px;
+  margin-right:18px;
+  background:transparent;
+  padding:5px;
+}
+
+.topbar-marquee{
+  flex-grow:1;
+  margin:0 22px;
+  background:rgba(0,0,0,0.18);
+  border-radius:50px;
+  padding:8px 18px;
+  overflow:hidden;
+  border:1px solid rgba(255,255,255,0.10);
+}
+.marquee-content{
+  white-space:nowrap;
+  display:inline-block;
+  animation:scroll 25s linear infinite;
+  color:#fff;
+  font-weight:700;
+  font-size:0.85rem;
+  text-transform:uppercase;
+  letter-spacing:1px;
+}
+@keyframes scroll{ 0%{ transform:translateX(100%);} 100%{ transform:translateX(-100%);} }
+
+.topbar-status{
+  display:flex;
+  align-items:center;
+  gap:14px;
+}
+.clock-widget{
+  text-align:right;
+  border-left:2px solid rgba(255,255,255,0.2);
+  padding-left:16px;
+}
+#live-clock, #clock{
+  color:#fff;
+  font-family:monospace;
+  font-weight:900;
+  font-size:1.05rem;
+}
+#live-date, #date{
+  color:var(--ksk-accent);
+  font-size:0.72rem;
+  font-weight:900;
+  text-transform:uppercase;
+}
+
+.action-ribbon{
+  background:var(--bg-glass);
+  backdrop-filter: blur(10px);
+  border-bottom:1px solid var(--border-color);
+  padding:14px 30px;
+  position:sticky;
+  top:80px;
+  z-index:999;
+  box-shadow:0 4px 12px rgba(0,0,0,0.05);
+}
+
+.ribbon-flex{
+  max-width:1600px;
+  margin:0 auto;
+  display:flex;
+  align-items:flex-end;
+  gap:14px;
+  flex-wrap:wrap;
+}
+
+.input-wrapper{ position:relative; flex:1; min-width:220px; max-width:320px; }
+.input-label-mini{
+  position:absolute;
+  top:-8px; left:12px;
+  background:#fff;
+  padding:0 6px;
+  font-size:0.62rem;
+  font-weight:900;
+  color:var(--ksk-blue);
+  text-transform:uppercase;
+  z-index:1;
+  letter-spacing:0.8px;
+}
+.ribbon-input, .ribbon-select{
+  width:100%;
+  height:44px;
+  border:2px solid #e2e8f0;
+  border-radius:8px;
+  padding:0 14px;
+  font-weight:800;
+  font-size:0.9rem;
+  color:var(--text-main);
+  transition:all 0.2s;
+  background:#fff;
+}
+.ribbon-input:focus, .ribbon-select:focus{
+  outline:none;
+  border-color:var(--ksk-blue);
+  box-shadow:0 0 0 4px rgba(0,74,153,0.12);
+}
+
+.btn-action{
+  height:44px;
+  padding:0 18px;
+  border-radius:8px;
+  border:none;
+  font-weight:900;
+  font-size:0.78rem;
+  text-transform:uppercase;
+  cursor:pointer;
+  display:inline-flex;
+  align-items:center;
+  gap:10px;
+  transition:all 0.2s;
+  color:#fff;
+  white-space:nowrap;
+}
+.btn-scan{ background:#1e293b; }
+.btn-scan:hover{ background:#000; transform:translateY(-1px); }
+.btn-issue{ background:var(--ksk-blue); box-shadow:0 4px 10px rgba(0,74,153,0.25); }
+.btn-issue:hover{ background:var(--ksk-blue-dark); transform:translateY(-1px); }
+.btn-return{ background:var(--ksk-danger); box-shadow:0 4px 10px rgba(239,68,68,0.22); }
+.btn-return:hover{ background:#dc2626; transform:translateY(-1px); }
+
+.main-container{
+  max-width:1600px;
+  margin:28px auto;
+  padding:0 30px;
+}
+
+.profile-card, .table-container, .stat-card{
+  background:var(--bg-glass);
+  border:1px solid #e5e7eb;
+  box-shadow:0 10px 25px -10px rgba(0,0,0,0.15);
+}
+
+.system-notification{
+  right:20px;
+  top:105px;
+}
+
+@media (max-width:1200px){
+  .main-container{ padding:0 16px; }
+  .topbar{ padding:0 16px; }
+  .action-ribbon{ padding:14px 16px; }
+}
+
+</style>
+</head>
+
+<body>
+
+  <div id="loaderOverlay">
+    <div class="loader-container">
+      <div class="loader-ring"></div>
+      <img src="ksk logo.png" class="loader-logo-inner" alt="KSK" onerror="this.style.display='none'">
+    </div>
+    <div class="loader-text">Initializing Command Center...</div>
+  </div>
+
+  <header class="topbar">
+    <div class="topbar-brand">
+      <img src="ksk logo.png" alt="Logo" onerror="this.style.display='none'">
+      <div class="brand-text">
+        <h1></h1>
+        <p></p>
+      </div>
+    </div>
+    
+    <div class="topbar-marquee">
+      <div class="marquee-content">
+       • K.S.K College of Engineering and Technology •Library Automation • Scanning Ready
+      </div>
+    </div>
+
+    <div class="topbar-status">
+      <a href="/" class="btn-action" style="background: transparent; border: 1px solid rgba(255,255,255,0.3); padding: 0 15px;">Exit</a>
+      <div class="clock-widget">
+        <div id="live-clock">00:00:00</div>
+        <div id="live-date">...</div>
+      </div>
+    </div>
+  </header>
+
+  <section class="action-ribbon">
+    <div class="ribbon-flex">
+      <div class="ribbon-pill status-active" id="scanIndicator">
+        <div class="status-dot"></div>
+        <span id="scanStatus">SCANNER READY</span>
+      </div>
+
+      <div class="input-wrapper" style="max-width: 140px;">
+        <span class="input-label-mini">TYPE</span>
+        <select id="memberType" class="ribbon-select" onchange="syncMemberMode()">
+          <option value="STUDENT">STUDENT</option>
+          <option value="STAFF">STAFF</option>
+        </select>
+      </div>
+
+      <div class="input-wrapper">
+        <span class="input-label-mini">MEMBER ID</span>
+        <input type="text" id="memberId" class="ribbon-input" placeholder="Enter Roll No..." oninput="fetchMemberDetails()">
+      </div>
+
+      <div class="input-wrapper">
+        <span class="input-label-mini">BOOK ID / BARCODE</span>
+        <input type="text" id="bookId" class="ribbon-input" placeholder="Scan Item..." onkeydown="handleEnter(event)">
+      </div>
+
+      <button class="btn-action btn-scan" onclick="focusBookScan()">🔍 FOCUS</button>
+      <button class="btn-action btn-issue" onclick="handleTransaction('issue')">⬇ ISSUE BOOK</button>
+      <button class="btn-action btn-return" onclick="handleTransaction('return')">⬆ RETURN BOOK</button>
+    </div>
+  </section>
+
+  <main class="main-container">
+    
+    <aside>
+      <div class="profile-card">
+        
+        <div class="section-header-mini">
+          <span>Member Profile</span>
+        </div>
+        
+        <div id="memberInfoBox" class="info-display">
+          <h2 id="dispName">NAME</h2>
+          <p id="dispMeta">DEPT | YEAR</p>
+          <span class="active-books-badge">Active: <span id="dispBooks">None</span></span>
+        </div>
+
+        <div class="section-header-mini" style="margin-top: 20px;">
+          <span>Book Registry Status</span>
+        </div>
+
+        <div id="bookInfoBox" class="book-preview-card">
+          <img id="bkCover" src="" alt="Cover" style="display: none;">
+          <div id="bkPreviewPlaceholder" style="padding: 20px 0;">
+            <p style="font-size: 0.7rem; font-weight: 800; color: #94a3b8;">NO BOOK SCANNED</p>
+          </div>
+          <div class="book-lines" id="bkInfoLines" style="display: none;">
+            <div class="book-title" id="bkTitle">...</div>
+            <div class="book-author" id="bkAuthor">...</div>
+            <div id="bkDept" style="font-size: 0.6rem; color: var(--ksk-blue); font-weight: 900; margin-top: 10px; text-transform: uppercase;">...</div>
+          </div>
+          <div id="bkNote" style="margin-top: 15px; font-size: 0.65rem; font-weight: 900; display: none;"></div>
+        </div>
+
+      </div>
+    </aside>
+
+    <section>
+      <div id="filterNote" class="warning-banner">
+        ⚠️ VIEWING LONG DUE RECORDS ONLY — 
+        <span style="text-decoration: underline; cursor: pointer" onclick="renderTable('All')">CLEAR FILTER</span>
+      </div>
+
+      <div class="stats-row">
+        <div class="stat-card" onclick="renderTable('All')">
+          <div>
+            <h3>Active Issues</h3>
+            <div class="value" id="stat-active">0</div>
+          </div>
+        </div>
+        <div class="stat-card overdue" onclick="renderTable('Overdue')">
+          <div>
+            <h3>Long Due Items</h3>
+            <div class="value" id="stat-overdue">0</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="table-container">
+        <div class="table-header">
+          <div class="table-title">Live Transaction Stream</div>
+          <div class="filter-tools">
+            <select id="statusFilter" onchange="downloadTransactions(true)">
+              <option value="">All Transactions</option>
+              <option value="RETURNED">Returned Only</option>
+            </select>
+            <button class="btn-export" onclick="downloadTransactions()">Excel Export</button>
+            <button class="btn-export" style="background: #1e293b;" onclick="exportIssuedOnly()">Issued Export</button>
+          </div>
+        </div>
+        
+        <div style="overflow-x: auto;">
+          <table id="transactionTable">
+            <thead>
+              <tr>
+                <th>Member</th>
+                <th>Name</th>
+                <th>Book ID</th>
+                <th>Title</th>
+                <th>Due Date</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="transactionBody">
+              </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="footer-mark">
+        SYSTEM POWERED BY AIDS STUDENT DEVELOPMENT TEAM • 2023-2027
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    /*
+     * ==========================================================================
+     * LOGIC MODULES (Unchanged)
+     * ==========================================================================
+     */
+
+    function showLoader(){ const el=document.getElementById('loaderOverlay'); if(el) el.style.display='flex'; }
+    function hideLoader(){ const el=document.getElementById('loaderOverlay'); if(el) el.style.display='none'; }
+
+    const API = window.location.origin;
+    let lastTs = 0;
+    let currentFilter = "All";
+
+    // System Notification Function (UI Enhanced)
+    function showSystemNotification(title, message, kind="warning") {
+      document.querySelectorAll('.system-notification').forEach(n => n.remove());
+
+      const notification = document.createElement('div');
+      const kindClass = kind === "success" ? "nt-success" : kind === "error" ? "nt-error" : "nt-warning";
+      notification.className = `system-notification notification-visible ${kindClass}`;
+
+      notification.innerHTML = `
+        <div class="nt-title">${title}</div>
+        <div class="nt-body">${message || ""}</div>
+      `;
+      document.body.appendChild(notification);
+
+      setTimeout(() => {
+        if (notification.parentNode) {
+          notification.classList.remove('notification-visible');
+          setTimeout(() => notification.remove(), 400);
+        }
+      }, 4500);
+    }
+
+    async function exportIssuedOnly() {
+      try {
+        const url = "/export/transactions?status=ISSUED";
+        const res = await fetch(url);
+        const ct = (res.headers.get("content-type") || "").toLowerCase();
+
+        if (!res.ok) {
+          let msg = "No data found";
+          if (ct.includes("application/json")) {
+            const j = await res.json().catch(() => null);
+            msg = j?.message || j?.error || msg;
+          }
+          alert("⚠️ " + msg);
+          return;
+        }
+
+        const blob = await res.blob();
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = "ISSUED_TRANSACTIONS.xlsx";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(a.href);
+
+        showSystemNotification("EXPORT", "ISSUED transactions downloaded", "success");
+      } catch (e) {
+        showSystemNotification("NETWORK ERROR", e.message, "error");
+      }
+    }
+
+    function downloadTransactions(justFilter) {
+      if(justFilter) return; // Hook for onchange logic if needed
+      const status = document.getElementById("statusFilter")?.value || "";
+      const url = status ? `/export/transactions/${encodeURIComponent(status)}` : "/export/transactions";
+      window.location.href = url;
+    }
+
+    function ddmmyyyy(d) {
+      if (!d) return "";
+      const [y,m,dd] = d.split("-");
+      return `${dd}/${m}/${y}`;
+    }
+
+    function isOverdue(dueYYYYMMDD) {
+      if (!dueYYYYMMDD) return false;
+      const today = new Date();
+      const due = new Date(dueYYYYMMDD + "T00:00:00");
+      const t0 = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+      return due < t0;
+    }
+
+    function updateTime() {
+      const now = new Date();
+      document.getElementById('live-clock').innerText = now.toLocaleTimeString('en-GB', { hour12: false });
+      document.getElementById('live-date').innerText = now.toLocaleDateString('en-GB', { day:'2-digit', month:'short', year:'numeric' }).toUpperCase();
+    }
+    setInterval(updateTime, 1000);
+    updateTime();
+
+    async function fetchBookDetails(isbn) {
+      const box = document.getElementById("bookInfoBox");
+      const note = document.getElementById("bkNote");
+      const cover = document.getElementById("bkCover");
+      const placeholder = document.getElementById("bkPreviewPlaceholder");
+      const lines = document.getElementById("bkInfoLines");
+
+      const code = (isbn || "").trim();
+      if (!code) return;
+
+      window.__BOOK_REGISTERED__ = false;
+
+      // 1) Check registered by Book ID in DB
+      try {
+        const res = await fetch(`/books/get/${encodeURIComponent(code)}`);
+        const data = await res.json().catch(() => ({}));
+
+        if (res.ok && data.status === "ok" && data.data) {
+          const b = data.data || {};
+          document.getElementById("bkTitle").innerText = String(b.book_name || b.title || "").toUpperCase();
+          document.getElementById("bkAuthor").innerText = String(b.author || b.book_author || "—").toUpperCase();
+          document.getElementById("bkDept").innerText = String(b.department || b.book_department || b.dept || "GENERAL").toUpperCase();
+
+          if (cover) {
+            const stored = String(b.cover_url || b.cover || b.thumbnail || b.image_url || "").trim();
+            const clean = code.replace(/-/g, "");
+            const isLikelyIsbn = /^[0-9Xx-]{10,17}$/.test(code) && clean.length >= 10;
+            const openLib = isLikelyIsbn ? `https://covers.openlibrary.org/b/isbn/${encodeURIComponent(clean)}-L.jpg?default=false` : "";
+            cover.src = stored || openLib;
+            cover.style.display = "inline-block";
+            cover.onerror = () => { cover.style.display = "none"; };
+          }
+
+          window.__BOOK_REGISTERED__ = true;
+          box.classList.add("active");
+          placeholder.style.display = "none";
+          lines.style.display = "block";
+          if (note) {
+            note.style.display = "block";
+            note.style.color = "var(--ksk-accent)";
+            note.innerText = "✅ REGISTERED";
+          }
+          return;
+        }
+      } catch (_) {}
+
+      // 2) Try registered by ISBN route
+      try {
+        const res = await fetch(`/api/books/isbn/${encodeURIComponent(code)}`);
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.status === "ok" && data.data) {
+          const b = data.data || {};
+          document.getElementById("bkTitle").innerText = String(b.title || b.book_name || "").toUpperCase();
+          document.getElementById("bkAuthor").innerText = String(b.author || b.book_author || "—").toUpperCase();
+          document.getElementById("bkDept").innerText = String(b.department || b.dept || "GENERAL").toUpperCase();
+
+          if (cover) {
+            const stored = String(b.cover_url || b.cover || b.thumbnail || b.image_url || "").trim();
+            const clean = code.replace(/-/g, "");
+            const isLikelyIsbn = /^[0-9Xx-]{10,17}$/.test(code) && clean.length >= 10;
+            const openLib = isLikelyIsbn ? `https://covers.openlibrary.org/b/isbn/${encodeURIComponent(clean)}-L.jpg?default=false` : "";
+            cover.src = stored || openLib;
+            cover.style.display = "inline-block";
+          }
+
+          window.__BOOK_REGISTERED__ = true;
+          box.classList.add("active");
+          placeholder.style.display = "none";
+          lines.style.display = "block";
+          if (note) {
+            note.style.display = "block";
+            note.style.color = "var(--ksk-accent)";
+            note.innerText = "✅ REGISTERED";
+          }
+          return;
+        }
+      } catch (_) {}
+
+      // 3) Not registered lookup
+      try {
+        const res2 = await fetch(`/api/books/scan`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ isbn: code })
+        });
+        const data2 = await res2.json().catch(() => ({}));
+
+        if (!res2.ok || !data2 || !data2.success) {
+          showSystemNotification("❌ Book Not Registered", "Register this book in Book Registry", "error");
+          return;
+        }
+
+        const b2 = data2.book || {};
+        document.getElementById("bkTitle").innerText = String(b2.book_name || b2.title || "").toUpperCase();
+        document.getElementById("bkAuthor").innerText = String(b2.author || b2.authors || "—").toUpperCase();
+        document.getElementById("bkDept").innerText = String(b2.department || b2.book_department || "GENERAL").toUpperCase();
+
+        if (cover) {
+          const clean = code.replace(/-/g, "");
+          cover.src = clean ? `https://covers.openlibrary.org/b/isbn/${encodeURIComponent(clean)}-L.jpg?default=false` : "";
+          cover.style.display = "inline-block";
+        }
+
+        placeholder.style.display = "none";
+        lines.style.display = "block";
+        box.classList.remove("active");
+        if (note) {
+          note.style.display = "block";
+          note.style.color = "var(--ksk-danger)";
+          note.innerText = `⚠️ NOT REGISTERED`;
+        }
+      } catch (e) {
+        showSystemNotification("❌ Scan Error", e.message, "error");
+      }
+    }
+
+    async function pollLatestScan() {
+      try {
+        const res = await fetch(`${API}/latest_scan?after=${lastTs}`);
+        const data = await res.json();
+        if (data.found) {
+          lastTs = data.scan.ts;
+          const statusEl = document.getElementById("scanStatus");
+          const indicator = document.getElementById("scanIndicator");
+          
+          statusEl.textContent = "SCAN DETECTED";
+          indicator.classList.add("status-active");
+
+          const code = (data.scan.value || "").trim();
+          if (code) {
+            const input = document.getElementById("bookId");
+            input.value = code;
+            fetchBookDetails(code);
+            input.focus();
+          }
+
+          setTimeout(() => {
+            statusEl.textContent = "SCANNER READY";
+            indicator.classList.remove("status-active");
+          }, 2200);
+        }
+      } catch (_) {}
+    }
+
+    function handleEnter(event) {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        const isbn = event.target.value.trim();
+        if (isbn) fetchBookDetails(isbn);
+        document.getElementById("bookId").blur();
+      }
+    }
+
+    function syncMemberMode() {
+      const t = document.getElementById("memberType").value;
+      const member = document.getElementById("memberId");
+      member.placeholder = t === "STAFF" ? "Staff Reg No..." : "Student Roll No...";
+      document.getElementById("memberInfoBox").style.display = "none";
+    }
+
+    async function fetchMemberDetails() {
+      const memberId = document.getElementById('memberId').value.trim();
+      const type = document.getElementById("memberType").value;
+      const box = document.getElementById('memberInfoBox');
+
+      if (!memberId) { box.style.display = "none"; return; }
+
+      try {
+        const url = (type === "STAFF") ? `${API}/staff/get/${encodeURIComponent(memberId)}` : `${API}/students/get/${encodeURIComponent(memberId)}`;
+        const res = await fetch(url);
+        const data = await res.json().catch(() => ({}));
+
+        if (!res.ok || data.status !== "ok" || !data.data) {
+          box.style.display = "none";
+          return;
+        }
+
+        const m = data.data || {};
+        const name = (m.staff_name || m.name || "NAME").toUpperCase();
+        const dept = (m.department || "").toUpperCase();
+        const meta = (type === "STAFF") ? `${dept} | STAFF` : `${dept} | ${(m.academic_year || "").toUpperCase()}`;
+
+        document.getElementById('dispName').innerText = name;
+        document.getElementById('dispMeta').innerText = meta;
+
+        const txRes = await fetch(`${API}/txn/list?status=ISSUED`);
+        const txData = await txRes.json().catch(() => ({}));
+        const allTx = (txData.status === "ok" && Array.isArray(txData.data)) ? txData.data : [];
+
+        const activeForMember = allTx.filter(t => {
+          const mt = (t.member_type || (t.staff_reg_no ? "STAFF" : "STUDENT") || "").toUpperCase();
+          const mid = (t.member_id || t.staff_reg_no || t.roll_no || "").toUpperCase();
+          return mt === type && mid === memberId.toUpperCase();
+        });
+
+        document.getElementById('dispBooks').innerText = activeForMember.length ? activeForMember.map(t => t.book_name || t.book_id).join(", ") : "None";
+        box.style.display = "block";
+      } catch (e) {
+        box.style.display = "none";
+      }
+    }
+
+    function focusBookScan() {
+      document.getElementById("bookId").value = "";
+      document.getElementById("bookId").focus();
+    }
+
+    async function handleTransaction(type) {
+      const member_id = document.getElementById('memberId').value.trim();
+      const member_type = document.getElementById('memberType').value;
+      const book_id = document.getElementById('bookId').value.trim();
+      if (!member_id || !book_id) return alert("Please Scan Member and Book first");
+
+      
+      // ✅ Verify registered book (supports both Book-ID registry and ISBN registry)
+      async function verifyRegistered(code){
+        const endpoints = [
+          `/books/get/${encodeURIComponent(code)}`,
+          `/api/books/isbn/${encodeURIComponent(code)}`,
+          `/api/books/get/${encodeURIComponent(code)}`,
+          `/api/books/${encodeURIComponent(code)}`
+        ];
+        for (const url of endpoints) {
+          try{
+            const r = await fetch(url);
+            const j = await r.json().catch(() => ({}));
+            if (!r.ok) continue;
+            if ((j.status === "ok" && j.data) || (j.success === true && j.data) || j.book || (j.data && j.data.book)) return true;
+          }catch(e){}
+        }
+        return false;
+      }
+
+      const okBook = await verifyRegistered(book_id);
+      if (!okBook) {
+        showSystemNotification("❌ Book Not Registered", "First register this book in Registry", "error");
+        return;
+      }
+
+const endpoint = type === "issue" ? "/txn/issue" : "/txn/return";
+      const payload = (member_type === "STAFF") ? { staff_reg_no: member_id, book_id } : { roll_no: member_id, book_id };
+
+      showLoader();
+      try {
+        const res = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          showSystemNotification("⚠️ Failed", data.message || "Error", "warning");
+          return;
+        }
+
+        if (type === 'issue') {
+          showSystemNotification("✅ Book Issued", `Due Date: ${data.data?.due_date ? ddmmyyyy(data.data.due_date) : 'N/A'}`, "success");
+        } else {
+          const mail = (data && (data.mail || data.data?.mail)) ? (data.mail || data.data.mail) : "";
+          showSystemNotification("✅ Book Returned", mail ? `Success! Mail: ${mail}` : "Success!", "success");
+        }
+
+        document.getElementById('bookId').value = "";
+        await fetchMemberDetails();
+        await renderTable(currentFilter);
+      } catch (e) {
+        showSystemNotification("❌ Error", e.message, "error");
+      } finally {
+        hideLoader();
+      }
+    }
+
+    async function renderTable(filter = "All") {
+      currentFilter = filter;
+      const tbody = document.getElementById('transactionBody');
+      const filterNote = document.getElementById('filterNote');
+      filterNote.style.display = (filter === "Overdue") ? "block" : "none";
+
+      try {
+        const res = await fetch(`${API}/txn/list`);
+        const data = await res.json();
+        const txns = (data.status === "ok" && Array.isArray(data.data)) ? data.data : [];
+
+        const rows = txns.map(t => {
+          const status = (t.status || "").toUpperCase();
+          const overdue = (t.is_overdue !== undefined) ? t.is_overdue : (status === "ISSUED" && isOverdue(t.due_date));
+          const uiStatus = status === "RETURNED" ? "Returned" : (overdue ? "Overdue" : "Active");
+          return {
+            roll: (t.member_id || t.staff_reg_no || t.roll_no || ""),
+            name: (t.member_name || t.student_name || "").toUpperCase(),
+            bid: t.book_id || "",
+            bname: (t.book_name || "").toUpperCase(),
+            due: ddmmyyyy(t.due_date || ""),
+            uiStatus
+          };
+        });
+
+        const filteredData = filter === "Overdue" ? rows.filter(r => r.uiStatus === "Overdue") : rows;
+
+        tbody.innerHTML = filteredData.length ? filteredData.map(t => {
+          const badgeClass = t.uiStatus === 'Returned' ? 'badge-returned' : t.uiStatus === 'Overdue' ? 'badge-overdue' : 'badge-active';
+          return `
+          <tr>
+            <td>${t.roll}</td>
+            <td style="color:var(--ksk-blue-dark)">${t.name}</td>
+            <td>${t.bid}</td>
+            <td>${t.bname}</td>
+            <td>${t.due}</td>
+            <td><span class="badge ${badgeClass}">${t.uiStatus}</span></td>
+          </tr>
+        `}).join("") : `<tr><td colspan="6" style="text-align:center; padding:30px; color:#94a3b8;">No circulation records found</td></tr>`;
+
+        document.getElementById('stat-active').innerText = rows.filter(r => r.uiStatus === "Active").length;
+        document.getElementById('stat-overdue').innerText = rows.filter(r => r.uiStatus === "Overdue").length;
+
+      } catch (e) {
+        tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:red;">Failed to sync with terminal</td></tr>`;
+      }
+    }
+
+    window.addEventListener("DOMContentLoaded", () => {
+      syncMemberMode();
+      renderTable("All");
+      setInterval(pollLatestScan, 800);
+      setInterval(() => renderTable(currentFilter), 4000);
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,79 @@
+LIBRARY MANAGEMENT SYSTEM
+SOFTWARE LICENSE AGREEMENT
+
+Copyright (c) 2023–2026
+AIDS Students
+K.S.K College of Engineering and Technology
+
+Developed By
+R.Venu Aravinth
+A.Mohammad Nijamudeen
+N.Ramkumar
+V.Tamil Selvan
+
+All rights reserved.
+
+This software, titled "Library Management System", is developed and maintained
+by the students of the Artificial Intelligence and Data Science (AIDS)
+Department Batch 2023-26 of K.S.K College of Engineering and Technology.
+
+This License Agreement governs the use, distribution, and modification
+of the Library Management System software.
+
+Permission is hereby granted to install and use this software solely
+for academic, educational, and institutional purposes within
+K.S.K College of Engineering and Technology.
+
+This software may be used by students, faculty members, librarians,
+and authorized staff for managing library operations such as
+book issuance, returns, records maintenance, reports generation,
+and user management.
+
+Redistribution of this software, whether in source or executable form,
+outside the institution is strictly prohibited without prior
+written permission from the authors and the institution.
+
+Modification of the source code is permitted only for academic learning,
+project enhancement, or maintenance within the institution.
+
+Any modified versions must retain this license file and clearly
+document the changes made.
+
+Commercial use of this software is not permitted.
+
+This software shall not be sold, leased, sublicensed, or used
+for profit-oriented activities.
+
+The authors provide this software "AS IS", without warranty of any kind,
+express or implied, including but not limited to the warranties of
+merchantability, fitness for a particular purpose, or non-infringement.
+
+In no event shall the authors, contributors, or institution be liable
+for any claim, damages, or other liability arising from the use
+or inability to use this software.
+
+The users are responsible for ensuring proper data backup,
+system security, and compliance with institutional policies.
+
+Unauthorized copying, duplication, or reverse engineering of
+this software is prohibited.
+
+This software is intended to support academic administration
+and learning outcomes for students.
+
+By installing, copying, or using this software, you agree to comply
+with the terms and conditions of this License Agreement.
+
+Violation of any terms may result in revocation of usage rights
+and possible disciplinary action as per institutional rules.
+
+This license shall remain valid from the year 2023 until 2026.
+
+All intellectual property rights remain with the original authors
+and K.S.K College of Engineering and Technology.
+
+For permissions, inquiries, or clarifications, contact
+the Department of Artificial Intelligence and Data Science
+K.S.K College of Engineering and Technology.
+
+End of License Agreement.

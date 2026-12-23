@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>KSK Library Dashboard</title>
+    <style>
+        :root {
+            --ksk-blue: #004a99;
+            --ksk-white: #ffffff;
+            --ksk-light-gray: #f4f4f4;
+            --ksk-border: #888888;
+            --clock-text: #333333;
+            --warning: #ffc107;
+            --success: #2e7d32;
+        }
+
+        body {
+            font-family: 'Times New Roman', Times, serif;
+            margin: 0;
+            background-color: var(--ksk-light-gray);
+            background-image: linear-gradient(rgba(244, 244, 244, 0.85), rgba(244, 244, 244, 0.85)), url('ksk logo.png');
+            background-attachment: fixed;
+            background-position: center;
+            background-repeat: no-repeat;
+            background-size: 45%; 
+        }
+
+        /* Topbar Style from Book Registry */
+        .topbar {
+            background-color: var(--ksk-blue);
+            color: white;
+            display: flex;
+            align-items: center;
+            padding: 10px 30px;
+            border-bottom: 2px solid var(--ksk-border);
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+        }
+
+        .topbar img {
+            height: 70px;
+            margin-right: 20px;
+            filter: drop-shadow(2px 2px 0px rgba(0,0,0,0.3));
+        }
+
+        .header-content { flex-grow: 1; overflow: hidden; }
+
+        .marquee {
+            white-space: nowrap;
+            animation: moveText 18s linear infinite;
+            font-size: 1.6rem;
+            font-weight: bold;
+            text-transform: uppercase;
+        }
+
+        @keyframes moveText {
+            0% { transform: translateX(100%); }
+            100% { transform: translateX(-100%); }
+        }
+
+        /* Navigation Buttons Styled for this UI */
+        .nav-container {
+            display: flex;
+            gap: 10px;
+            margin: 0 20px;
+        }
+
+        .nav-btn {
+            text-decoration: none;
+            color: var(--ksk-blue);
+            background: white;
+            padding: 8px 15px;
+            border-radius: 4px;
+            font-weight: bold;
+            font-size: 0.85rem;
+            text-transform: uppercase;
+            border: 1px solid var(--ksk-border);
+            box-shadow: 2px 2px 0px rgba(0,0,0,0.2);
+            transition: all 0.2s;
+        }
+
+        .nav-btn:hover {
+            background: var(--ksk-light-gray);
+            transform: translateY(-2px);
+        }
+
+        .date-time {
+            text-align: center;
+            background: #ffffff;
+            color: var(--clock-text);
+            padding: 5px 10px;
+            border: 1px solid var(--ksk-border);
+            min-width: 140px;
+            box-shadow: 2px 2px 0px rgba(0,0,0,0.2); 
+            border-radius: 4px;
+        }
+
+        #clock { font-size: 1.1rem; font-weight: bold; font-family: 'Courier New', Courier, monospace; }
+        #calendar { font-size: 0.7rem; border-top: 1px solid #ccc; margin-top: 2px; padding-top: 2px; }
+
+        .container { padding: 30px; max-width: 1300px; margin: auto; }
+
+        /* Card Style from Book Registry */
+        .main-card {
+            background-color: rgba(255, 255, 255, 0.95); 
+            border: 1px solid var(--ksk-border);
+            border-top: 4px solid var(--ksk-blue);
+            padding: 25px; 
+            backdrop-filter: blur(5px);
+            border-radius: 8px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            margin-bottom: 30px;
+        }
+
+        h2 {
+            margin-top: 0;
+            color: var(--ksk-blue);
+            text-transform: uppercase;
+            border-bottom: 3px solid var(--ksk-blue);
+            font-size: 1.6rem;
+            margin-bottom: 25px;
+            background: rgba(255, 255, 255, 0.8);
+            padding: 10px 20px;
+            display: inline-block;
+            border-radius: 5px;
+        }
+
+        /* Stats Grid */
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 25px;
+        }
+
+        .dept-card {
+            background: linear-gradient(135deg, rgba(255,255,255,0.95), rgba(248,250,252,0.9));
+            border: 2px solid rgba(0,74,153,0.1);
+            border-top: 4px solid var(--ksk-blue);
+            padding: 25px;
+            border-radius: 12px;
+            text-align: center;
+            box-shadow: 0 8px 25px rgba(0,0,0,0.1);
+            transition: all 0.3s ease;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .dept-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 4px;
+            background: linear-gradient(90deg, var(--ksk-blue), #0066cc);
+        }
+
+        .dept-card:hover {
+            transform: translateY(-8px);
+            box-shadow: 0 15px 35px rgba(0,74,153,0.2);
+        }
+
+        .dept-title {
+            font-size: 1.1rem;
+            font-weight: bold;
+            color: var(--ksk-blue);
+            margin-bottom: 15px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .stat-count {
+            font-size: 3rem;
+            font-weight: bold;
+            color: var(--ksk-blue);
+            font-family: 'Courier New', monospace;
+            line-height: 1;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.1);
+        }
+
+        .footer {
+            text-align: right;
+            padding: 30px;
+            font-weight: bold;
+            color: var(--ksk-blue);
+            font-size: 1rem;
+            opacity: 0.9;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .loading-state {
+            grid-column: 1 / -1;
+            text-align: center;
+            padding: 50px;
+            color: #666;
+            font-style: italic;
+            font-size: 1.1rem;
+        }
+
+        .error-state {
+            grid-column: 1 / -1;
+            color: #dc3545;
+            text-align: center;
+            padding: 50px;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="topbar">
+        <img src="ksk logo.png" alt="KSK Logo" onerror="this.style.display='none'">
+        
+        <div class="header-content">
+            <div class="marquee">K.S.K COLLEGE OF ENGINEERING AND TECHNOLOGY LIBRARY MANAGEMENT SYSTEM</div>
+        </div>
+
+        <div class="nav-container">
+            <a href="/books" class="nav-btn">Book Registry</a>
+            <a href="/students" class="nav-btn">Student Registry</a>
+            <a href="/staff" class="nav-btn">Staff Registry</a>
+            <a href="/transactions" class="nav-btn">Transactions</a>
+        </div>
+
+        <div class="date-time">
+            <div id="clock">00:00:00</div>
+            <div id="calendar">01 JAN 2026</div>
+        </div>
+    </div>
+
+    <div class="container">
+        <!-- Library Summary Section -->
+        <div class="main-card">
+            <h2>Library Summary</h2>
+
+            <div class="stats-grid" id="summaryGrid">
+                <div class="dept-card">
+                    <div class="dept-title">TOTAL STUDENTS</div>
+                    <div class="stat-count" id="totalStudents">0</div>
+                </div>
+
+                <div class="dept-card">
+                    <div class="dept-title">TOTAL BOOKS</div>
+                    <div class="stat-count" id="totalBooks">0</div>
+                </div>
+
+                <div class="dept-card">
+                    <div class="dept-title">ACTIVE BORROW</div>
+                    <div class="stat-count" id="activeBorrow">0</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- NEW: Department Wise Summary Section -->
+        <div class="main-card">
+            <h2 style="margin-top:25px;">Department Wise Summary</h2>
+
+            <div class="stats-grid" id="deptGrid">
+                <div class="loading-state">Loading department counts…</div>
+            </div>
+        </div>
+
+        <div class="footer">
+            @All Rights Reserved • 2023-2027 • AIDS Students Development Team
+        </div>
+    </div>
+
+    <script>
+        function updateDateTime() {
+            const now = new Date();
+            document.getElementById('clock').innerText = now.toLocaleTimeString('en-GB', { hour12: false });
+            document.getElementById('calendar').innerText = now.toLocaleDateString('en-GB', {
+                day: '2-digit', month: 'short', year: 'numeric'
+            }).toUpperCase();
+        }
+        setInterval(updateDateTime, 1000);
+        updateDateTime();
+
+        async function loadSummary() {
+            try {
+                const res = await fetch("/api/dashboard/summary");
+                const data = await res.json();
+
+                if (!res.ok || !data.success) return;
+
+                document.getElementById("totalStudents").innerText = data.total_students || 0;
+                document.getElementById("totalBooks").innerText = data.total_books || 0;
+                document.getElementById("activeBorrow").innerText = data.active_borrow || 0;
+
+                document.querySelectorAll('.stat-count').forEach(count => {
+                    count.style.transform = 'scale(1.1)';
+                    setTimeout(() => count.style.transform = 'scale(1)', 200);
+                });
+            } catch (e) {
+                console.error("Summary load failed", e);
+            }
+        }
+
+        // ✅ NEW: Department-wise students + books
+        async function loadDeptWise() {
+            const grid = document.getElementById("deptGrid");
+            try {
+                const res = await fetch("/api/dashboard/overview"); // returns {success:true, depts:[{name,students,books}]}
+                const data = await res.json();
+
+                if (!res.ok || !data.success) {
+                    grid.innerHTML = `<div class="error-state">Failed to load department overview</div>`;
+                    return;
+                }
+
+                const depts = data.depts || [];
+                if (depts.length === 0) {
+                    grid.innerHTML = `<div class="loading-state">No department data found</div>`;
+                    return;
+                }
+
+                grid.innerHTML = depts.map(d => `
+                    <div class="dept-card">
+                        <div class="dept-title">${(d.name || "").toUpperCase()}</div>
+
+                        <div style="display:flex; justify-content:space-between; gap:14px; margin-top:12px;">
+                            <div style="flex:1; background:#ffffff; border:1px solid rgba(0,0,0,0.12); border-radius:10px; padding:12px;">
+                                <div style="font-weight:bold; color:var(--ksk-blue); font-size:0.9rem; text-transform:uppercase;">Students</div>
+                                <div class="stat-count" style="font-size:2.2rem;">${d.students ?? 0}</div>
+                            </div>
+
+                            <div style="flex:1; background:#ffffff; border:1px solid rgba(0,0,0,0.12); border-radius:10px; padding:12px;">
+                                <div style="font-weight:bold; color:var(--ksk-blue); font-size:0.9rem; text-transform:uppercase;">Books</div>
+                                <div class="stat-count" style="font-size:2.2rem;">${d.books ?? 0}</div>
+                            </div>
+                        </div>
+                    </div>
+                `).join("");
+
+            } catch (e) {
+                grid.innerHTML = `<div class="error-state">Network error: ${e.message}</div>`;
+            }
+        }
+
+        window.addEventListener("DOMContentLoaded", () => {
+            loadSummary();
+            loadDeptWise();
+            setInterval(() => {
+                loadSummary();
+                loadDeptWise();
+            }, 3000); // auto refresh every 3 seconds
+        });
+    </script>
+</body>
+</html>

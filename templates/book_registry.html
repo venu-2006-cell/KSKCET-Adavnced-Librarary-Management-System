@@ -1,0 +1,725 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KSK Book Registry</title>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+  <style>
+    :root{
+      --ksk-blue:#004a99;
+      --ksk-dark-blue:#003366;
+      --ksk-white:#ffffff;
+      --ksk-border:#cccccc;
+      --ksk-border-focus:#004a99;
+      --bg-gray:#f8f9fa;
+      --bg-glass:rgba(255,255,255,0.95);
+      --danger:#cc0000;
+      --warn:#ffc107;
+      --success:#15803d;
+    }
+
+    body{
+      font-family:'Segoe UI',Tahoma,Geneva,Verdana,sans-serif;
+      margin:0;
+      background-color:var(--ksk-white);
+      background-image:
+        linear-gradient(rgba(255,255,255,0.80), rgba(255,255,255,0.80)),
+        url('ksk logo.png');
+      background-attachment:fixed;
+      background-position:center;
+      background-repeat:no-repeat;
+      background-size:50%;
+      color:#333;
+    }
+
+    /* --- LOADER (same as student_registry) --- */
+    #loaderOverlay{
+      position:fixed;
+      inset:0;
+      background:rgba(255,255,255,0.85);
+      z-index:2000;
+      display:none;
+      justify-content:center;
+      align-items:center;
+      flex-direction:column;
+      backdrop-filter:blur(5px);
+    }
+    .loader-logo{ width:100px; animation:pulse 1.5s infinite ease-in-out; }
+    .loader-text{ margin-top:15px; color:var(--ksk-blue); font-weight:700; letter-spacing:1px; }
+    @keyframes pulse{
+      0%{ transform:scale(1); opacity:1; }
+      50%{ transform:scale(1.1); opacity:0.7; }
+      100%{ transform:scale(1); opacity:1; }
+    }
+
+    /* --- TOP BAR (same as student_registry) --- */
+    .topbar{
+      background-color:var(--ksk-blue);
+      color:#fff;
+      display:flex;
+      align-items:center;
+      height:80px;
+      padding:0 30px;
+      border-bottom:1px solid #002a5c;
+      box-shadow:0 2px 10px rgba(0,0,0,0.1);
+      gap:18px;
+    }
+    .topbar img{ height:60px; background:transparent; padding:5px; }
+    .header-content{ flex-grow:1; overflow:hidden; margin:0 10px; padding:10px; min-width:260px; }
+    .marquee{
+      white-space:nowrap;
+      display:inline-block;
+      animation:scroll-left 20s linear infinite;
+      font-size:1.35rem;
+      font-weight:700;
+      text-transform:uppercase;
+      letter-spacing:1px;
+      color:#fff;
+    }
+    @keyframes scroll-left{
+      0%{ transform:translateX(100%); }
+      100%{ transform:translateX(-100%); }
+    }
+    .topbar-controls{ display:flex; align-items:center; gap:12px; flex-wrap:wrap; justify-content:flex-end; }
+    .date-time{
+      background:rgba(255,255,255,0.1);
+      color:#fff;
+      padding:8px 15px;
+      border:1px solid rgba(255,255,255,0.3);
+      font-family:monospace;
+      font-weight:700;
+      text-align:center;
+      font-size:0.9rem;
+      min-width:120px;
+      line-height:1.1;
+    }
+    #clock{ font-size:1.05rem; }
+    #calendar{ font-size:0.78rem; opacity:0.92; margin-top:3px; }
+
+    /* --- BUTTONS (same system) --- */
+    .btn{
+      padding:10px 18px;
+      border:1px solid var(--ksk-dark-blue);
+      border-radius:2px;
+      font-weight:600;
+      text-transform:uppercase;
+      cursor:pointer;
+      transition:all 0.2s ease;
+      height:40px;
+      background:var(--ksk-blue);
+      color:#fff;
+      display:inline-flex;
+      align-items:center;
+      justify-content:center;
+      text-decoration:none;
+      font-size:0.85rem;
+      user-select:none;
+      white-space:nowrap;
+    }
+    .btn:hover{ background:#003d80; border-color:#002a5c; transform:translateY(-1px); }
+    .btn:active{ transform:translateY(0); }
+    .btn-outline{ background:transparent; color:#fff; border:1px solid #fff; }
+    .btn-outline:hover{ background:#fff; color:var(--ksk-blue); }
+    .btn-action{ background:#fff; color:var(--ksk-blue); border:1px solid var(--ksk-blue); }
+    .btn-action:hover{ background:var(--ksk-blue); color:#fff; }
+
+    .btn-mini{
+      height:28px !important;
+      font-size:0.75rem !important;
+      padding:0 12px !important;
+      display:inline-flex !important;
+      margin-right:5px;
+      border-radius:3px;
+    }
+    .btn-mini-del{
+      border-color:var(--danger) !important;
+      color:var(--danger) !important;
+      background:#fff !important;
+    }
+    .btn-mini-del:hover{ background:var(--danger) !important; color:#fff !important; }
+
+    /* --- LAYOUT --- */
+    .container{ padding:30px; max-width:1400px; margin:auto; }
+    .card{
+      background:var(--bg-glass);
+      border:1px solid #ccc;
+      margin-bottom:25px;
+      box-shadow:0 4px 6px rgba(0,0,0,0.05);
+    }
+    .card-header{
+      background:var(--ksk-blue);
+      color:#fff;
+      padding:12px 20px;
+      font-weight:600;
+      text-transform:uppercase;
+      border-bottom:1px solid #002a5c;
+      display:flex;
+      justify-content:space-between;
+      align-items:center;
+      letter-spacing:1px;
+      gap:12px;
+      flex-wrap:wrap;
+      font-size:0.95rem;
+    }
+
+    .horizontal-form{
+      display:flex;
+      flex-direction:row;
+      align-items:flex-end;
+      gap:15px;
+      padding:25px;
+      background:#fff;
+      border-bottom:1px solid #eee;
+      overflow-x:auto;
+    }
+    .input-group{ display:flex; flex-direction:column; min-width:160px; flex-grow:1; }
+    .input-group label{
+      font-size:0.75rem;
+      font-weight:700;
+      text-transform:uppercase;
+      margin-bottom:6px;
+      color:#555;
+    }
+    input, select{
+      padding:10px;
+      border:1px solid #ccc;
+      font-size:0.95rem;
+      background:#fff;
+      width:100%;
+      box-sizing:border-box;
+      color:#333;
+      transition:border 0.2s;
+      border-radius:2px;
+      font-weight:600;
+    }
+    input:focus, select:focus{
+      outline:none;
+      border-color:var(--ksk-blue);
+      box-shadow:0 0 0 2px rgba(0,74,153,0.1);
+    }
+
+    /* scan dot badge like your earlier book page (kept but styled) */
+    .scan-indicator{
+      display:inline-block;
+      width:10px;
+      height:10px;
+      background:#ccc;
+      margin-right:8px;
+      border-radius:50%;
+      vertical-align:middle;
+    }
+    .scan-active{
+      background:#00ff00;
+      box-shadow:0 0 8px #00ff00;
+    }
+
+    /* --- TOOLBAR --- */
+    .toolbar{
+      padding:15px 20px;
+      display:flex;
+      gap:15px;
+      border-bottom:1px solid #eee;
+      background:#fff;
+      align-items:center;
+      flex-wrap:wrap;
+    }
+    .toolbar input{ width:350px; }
+    .toolbar select{ width:200px; }
+
+    /* --- TABLE --- */
+    .table-wrapper{ padding:0; background:#fff; }
+    table{ width:100%; border-collapse:collapse; border:none; background:#fff; }
+    th{
+      background:#f1f4f8;
+      color:#333;
+      text-align:left;
+      padding:12px 15px;
+      border-bottom:2px solid var(--ksk-blue);
+      text-transform:uppercase;
+      font-size:0.85rem;
+      font-weight:700;
+    }
+    td{
+      padding:12px 15px;
+      border-bottom:1px solid #eee;
+      color:#444;
+      font-size:0.9rem;
+      font-weight:600;
+      vertical-align:top;
+    }
+    tbody tr:hover{ background:#f0f7ff; }
+
+    .status-badge{
+      padding:4px 10px;
+      border-radius:4px;
+      font-size:0.78rem;
+      font-weight:800;
+      letter-spacing:0.6px;
+      display:inline-block;
+      border:1px solid transparent;
+    }
+    .available{ background:#eafff2; color:#0b6b2f; border-color:#b8f3cf; }
+    .out-of-stock{ background:#fff0f0; color:#a10a0a; border-color:#f1b9b9; }
+
+    /* --- SYSTEM NOTIFICATION (same id sysMsg used by JS) --- */
+    .sys-msg{
+      position:fixed;
+      top:100px;
+      right:30px;
+      background:var(--ksk-blue);
+      color:#fff;
+      padding:15px 25px;
+      border:1px solid var(--ksk-dark-blue);
+      display:none;
+      z-index:999;
+      box-shadow:0 4px 12px rgba(0,0,0,0.2);
+      border-left:5px solid #fff;
+      min-width:280px;
+      font-size:0.95rem;
+      line-height:1.35;
+    }
+
+    .footer{
+      text-align:right;
+      padding:10px 0 0;
+      font-weight:700;
+      color:var(--ksk-dark-blue);
+      font-size:0.9rem;
+      opacity:0.85;
+      text-transform:uppercase;
+      letter-spacing:0.6px;
+    }
+  </style>
+</head>
+
+<body>
+
+  <!-- Loader overlay -->
+  <div id="loaderOverlay">
+    <img src="ksk logo.png" alt="Loading..." class="loader-logo" onerror="this.style.display='none'"/>
+    <div class="loader-text">PROCESSING REQUEST...</div>
+  </div>
+
+  <!-- Topbar -->
+  <div class="topbar">
+    <img src="ksk logo.png" alt="KSK Logo" onerror="this.style.display='none'">
+    <div class="header-content">
+      <div class="marquee">K.S.K COLLEGE OF ENGINEERING AND TECHNOLOGY • BOOK REGISTRY SYSTEM • INDUSTRIAL INTERFACE</div>
+    </div>
+
+    <div class="topbar-controls">
+      <!-- keep same function name -->
+      <button class="btn btn-outline" onclick="loadBooks()">🔄 REFRESH</button>
+
+      <div class="date-time">
+        <div id="clock">00:00:00</div>
+        <div id="calendar">01-JAN-2026</div>
+      </div>
+
+      <a href="/" class="btn btn-outline">⬅ HOME</a>
+    </div>
+  </div>
+
+  <div class="container">
+
+    <!-- DATA ENTRY -->
+    <div class="card">
+      <div class="card-header">
+        <span><span id="scanDot" class="scan-indicator"></span> BOOK DATA ENTRY TERMINAL</span>
+        <span id="scanStatusText">SYSTEM READY</span>
+      </div>
+
+      <!-- IMPORTANT: IDs + handlers unchanged -->
+      <form class="horizontal-form" id="bookForm" onsubmit="return false;">
+
+        <div class="input-group" style="flex-grow:1; max-width:260px;">
+          <label>ISBN / ID</label>
+          <div style="display:flex; gap:8px; align-items:center;">
+            <input type="text" id="bookID" placeholder="Scan..." autofocus onkeydown="handleEnter(event)" />
+            <button type="button" class="btn btn-action" style="height:38px;" onclick="focusScan()">📱 SCAN</button>
+          </div>
+        </div>
+
+        <div class="input-group" style="flex-grow:2;">
+          <label>Book Title</label>
+          <input type="text" id="bookName" placeholder="Enter Title" />
+        </div>
+
+        <div class="input-group" style="flex-grow:2;">
+          <label>Author</label>
+          <input type="text" id="bookAuthor" placeholder="Enter Author" />
+        </div>
+
+        <div class="input-group" style="width:170px;">
+          <label>Department</label>
+          <select id="bookDept">
+            <option value="" disabled selected>Select</option>
+            <option>AIDS</option><option>AIML</option><option>CSE</option>
+            <option>ECE</option><option>EEE</option><option>AGRI</option>
+            <option>BME</option><option>MECH</option>
+          </select>
+        </div>
+
+        <div class="input-group" style="width:110px;">
+          <label>Qty</label>
+          <input type="number" id="bookCopies" value="1" min="1" />
+        </div>
+
+        <button type="button" class="btn" style="height: 38px;" onclick="registerBook()">SAVE ENTRY</button>
+      </form>
+    </div>
+
+    <!-- INVENTORY -->
+    <div class="card">
+      <div class="card-header">INVENTORY DATABASE</div>
+
+      <div class="toolbar">
+        <input type="text" id="searchInput" placeholder="Search ID / Title / Author..." onkeyup="filterBooks()">
+        <select id="deptFilter" onchange="filterBooks()">
+          <option value="">All Departments</option>
+          <option>AIDS</option><option>AIML</option><option>CSE</option>
+          <option>ECE</option><option>EEE</option><option>AGRI</option>
+          <option>BME</option><option>MECH</option>
+        </select>
+
+        <div style="flex-grow:1; text-align:right; display:flex; gap:10px; justify-content:flex-end;">
+          <button class="btn" onclick="exportToExcel('total')">EXPORT ALL</button>
+          <button class="btn btn-outline" onclick="exportToExcel('dept')">EXPORT DEPT</button>
+        </div>
+      </div>
+
+      <div class="table-wrapper">
+        <table id="bookTableMain">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Title</th>
+              <th>Author</th>
+              <th>Dept</th>
+              <th>Qty</th>
+              <th>Status</th>
+              <th style="width:170px;">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="bookList">
+            <tr><td colspan="7" style="text-align:center; padding:30px;">Loading Books...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="footer">
+      @All Rights Reserved • 2023-2027 • AIDS Students Development Team
+    </div>
+  </div>
+
+  <!-- system message -->
+  <div id="sysMsg" class="sys-msg"></div>
+
+  <!-- =========================================================
+       ✅ JS LOGIC: UNCHANGED (copied from your current file)
+       ========================================================= -->
+  <script>
+    // ✅ UPDATED: Global fetchJSON utility + API base URL
+    const API = window.location.origin;
+
+    async function fetchJSON(url, options) {
+        const res = await fetch(url, options);
+        const ct = (res.headers.get("content-type") || "").toLowerCase();
+        const txt = await res.text();
+
+        if (!ct.includes("application/json")) {
+            throw new Error("Non-JSON response (" + res.status + "): " + txt.slice(0, 150));
+        }
+
+        const data = JSON.parse(txt);
+        if (!res.ok) throw new Error(data.message || data.error || ("HTTP " + res.status));
+        return data;
+    }
+
+    // 🔥 SCAN POLLING - Global state
+    let lastTs = 0;
+    let EDIT_MODE = false;
+    let EDIT_ID = "";
+
+    // loader helpers (UI only)
+    function showLoader(){ document.getElementById("loaderOverlay").style.display="flex"; }
+    function hideLoader(){ document.getElementById("loaderOverlay").style.display="none"; }
+
+    // system notification (uses sysMsg like student page)
+    function showSystemNotification(title, message, isError=false) {
+      const el = document.getElementById("sysMsg");
+      el.innerHTML = `<strong>${escapeHtml(title)}</strong><br>${escapeHtml(message || "")}`;
+      el.style.display = "block";
+      el.style.background = isError ? "var(--danger)" : "var(--ksk-blue)";
+      setTimeout(() => (el.style.display = "none"), 4000);
+    }
+
+    // date & time
+    function updateDateTime() {
+      const now = new Date();
+      document.getElementById('clock').innerText = now.toLocaleTimeString('en-GB', { hour12:false });
+      document.getElementById('calendar').innerText = now.toLocaleDateString('en-GB', {
+        day:'2-digit', month:'short', year:'numeric'
+      }).toUpperCase();
+    }
+    setInterval(updateDateTime, 1000);
+    updateDateTime();
+
+    // 🔥 Real-time scan polling from mobile scanner
+    async function pollLatestScan() {
+        try {
+            const data = await fetchJSON(`${API}/latest_scan?after=${lastTs}`);
+
+            if (data.found) {
+                lastTs = data.scan.ts;
+
+                document.getElementById("scanDot").classList.add("scan-active");
+                document.getElementById("scanStatusText").innerText = "SCAN RECEIVED";
+
+                const code = (data.scan.value || "").trim();
+                if (code) {
+                    document.getElementById("bookID").value = code;
+                    handleScan(code);
+                }
+
+                setTimeout(() => {
+                    document.getElementById("scanDot").classList.remove("scan-active");
+                    document.getElementById("scanStatusText").innerText = "SYSTEM READY";
+                }, 2000);
+            }
+        } catch (e) {
+            console.log("scan poll error:", e.message);
+        }
+    }
+
+    // Register / Update book
+    async function registerBook() {
+        const book_id = document.getElementById("bookID").value.trim();
+        const payload = {
+            book_id,
+            title: document.getElementById("bookName").value.trim(),
+            author: document.getElementById("bookAuthor").value.trim(),
+            department: document.getElementById("bookDept").value,
+            total_copies: parseInt(document.getElementById("bookCopies").value, 10)
+        };
+
+        if (!payload.book_id || !payload.title || !payload.author || !payload.department || !payload.total_copies) {
+            showSystemNotification("VALIDATION ERROR", "Please fill all fields before saving.", true);
+            return;
+        }
+
+        showLoader();
+        try {
+            let url = `${API}/api/books`;
+            let method = "POST";
+
+            if (EDIT_MODE && EDIT_ID) {
+                url = `${API}/api/books/${encodeURIComponent(EDIT_ID)}`;
+                method = "PUT";
+            }
+
+            await fetchJSON(url, {
+                method,
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(payload)
+            });
+
+            showSystemNotification(EDIT_MODE ? "ENTRY UPDATED" : "ENTRY REGISTERED", payload.title);
+
+            document.getElementById("bookForm").reset();
+            document.getElementById("bookID").focus();
+
+            EDIT_MODE = false;
+            EDIT_ID = "";
+
+            loadBooks();
+        } catch (error) {
+            showSystemNotification("NETWORK ERROR", error.message, true);
+        } finally {
+            hideLoader();
+        }
+    }
+
+    // handleScan (unchanged logic)
+    async function handleScan(isbn) {
+        console.log("🔍 Scanning ISBN:", isbn);
+        showLoader();
+        try {
+            const data = await fetchJSON(`${API}/api/books/scan`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ isbn })
+            });
+
+            console.log("📚 Full API Response:", data);
+            console.log("📖 data.book object:", data.book);
+
+            if (!data.success) {
+                showSystemNotification("⚠️ Not Found", data.error || "Book not found", true);
+                document.getElementById("bookID").value = isbn;
+                document.getElementById("bookName").value = "";
+                document.getElementById("bookAuthor").value = "";
+                return;
+            }
+
+            const b = data.book || {};
+            document.getElementById("bookID").value = b.isbn || isbn;
+            document.getElementById("bookName").value = b.book_name || b.title || "";
+            document.getElementById("bookAuthor").value = b.author || b.authors || "";
+
+            showSystemNotification("DATA LOADED", "Details filled. Click SAVE ENTRY to register.");
+        } catch (error) {
+            console.error("Scan error:", error);
+            showSystemNotification("⚠️ Scan Error", error.message, true);
+            document.getElementById("bookID").value = isbn;
+        } finally {
+            hideLoader();
+        }
+    }
+
+    // Enter key
+    function handleEnter(event) {
+        if (event.key === "Enter") {
+            event.preventDefault();
+            const isbn = document.getElementById("bookID").value.trim();
+            if (isbn) handleScan(isbn);
+        }
+    }
+
+    // Load books
+    async function loadBooks() {
+        showLoader();
+        try {
+            const books = await fetchJSON(`${API}/api/books`);
+            const table = document.getElementById("bookList");
+            table.innerHTML = "";
+
+            if (!Array.isArray(books) || books.length === 0) {
+                table.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:30px;">No Books Found</td></tr>`;
+                return;
+            }
+
+            books.forEach(b => {
+                const avail = (b.available_copies ?? b.total_copies ?? 0);
+                const status = avail > 0
+                    ? `<span class="status-badge available">IN STOCK</span>`
+                    : `<span class="status-badge out-of-stock">EMPTY</span>`;
+
+                const row = table.insertRow();
+                row.innerHTML = `
+                    <td style="font-family:monospace; font-weight:800; color:#004a99;">${escapeHtml(String(b.book_id || ""))}</td>
+                    <td>${escapeHtml(String((b.title || "").toUpperCase()))}</td>
+                    <td>${escapeHtml(String((b.author || "").toUpperCase()))}</td>
+                    <td>${escapeHtml(String(b.department || ""))}</td>
+                    <td>${escapeHtml(String(avail))}</td>
+                    <td>${status}</td>
+                    <td>
+                      <button class="btn btn-mini btn-action" onclick="editBook(this)">EDIT</button>
+                      <button class="btn btn-mini btn-mini-del" onclick="confirmDelete(this)">DEL</button>
+                    </td>
+                `;
+            });
+
+            filterBooks();
+        } catch (error) {
+            console.error("Failed to load books:", error);
+            document.getElementById("bookList").innerHTML =
+                `<tr><td colspan="7" style="text-align:center;color:red;font-weight:800;padding:30px;">Failed to load books. Please refresh.</td></tr>`;
+            showSystemNotification("ERROR", error.message || "Load failed", true);
+        } finally {
+            hideLoader();
+        }
+    }
+
+    function editBook(btn) {
+        const row = btn.closest('tr');
+        const bookId = row.cells[0].innerText.trim();
+
+        EDIT_MODE = true;
+        EDIT_ID = bookId;
+
+        document.getElementById("bookID").value = bookId;
+        document.getElementById("bookName").value = row.cells[1].innerText.trim();
+        document.getElementById("bookAuthor").value = row.cells[2].innerText.trim();
+        document.getElementById("bookDept").value = row.cells[3].innerText.trim();
+        document.getElementById("bookCopies").value = row.cells[4].innerText.trim();
+
+        document.getElementById("bookName").focus();
+        showSystemNotification("EDIT MODE", `Editing: ${bookId}`);
+    }
+
+    async function confirmDelete(btn) {
+        const row = btn.closest('tr');
+        const bookId = row.cells[0].innerText.trim();
+        const bookName = row.cells[1].innerText.trim();
+
+        if (!confirm(`Delete "${bookName}" (${bookId}) from DB?`)) return;
+
+        showLoader();
+        try {
+            await fetchJSON(`${API}/api/books/${encodeURIComponent(bookId)}`, { method: "DELETE" });
+            showSystemNotification("DELETED", `"${bookName}" removed`);
+            loadBooks();
+        } catch (e) {
+            showSystemNotification("DELETE FAILED", e.message, true);
+        } finally {
+            hideLoader();
+        }
+    }
+
+    function focusScan() {
+        const input = document.getElementById("bookID");
+        input.value = "";
+        input.focus();
+    }
+
+    function filterBooks() {
+        const search = (document.getElementById("searchInput").value || "").toUpperCase();
+        const dept = (document.getElementById("deptFilter").value || "").toUpperCase();
+        const rows = document.getElementById("bookList").rows;
+
+        for (let row of rows) {
+            if (!row.cells || row.cells.length < 7) continue;
+            const text = row.innerText.toUpperCase();
+            const rowDept = (row.cells[3]?.innerText || "").toUpperCase();
+            row.style.display = (text.includes(search) && (dept === "" || rowDept === dept)) ? "" : "none";
+        }
+    }
+    document.getElementById("searchInput").addEventListener("keyup", filterBooks);
+
+    function exportToExcel(type) {
+        const dept = document.getElementById("deptFilter").value;
+
+        if (type === "total") {
+            window.location.href = `${API}/export/books`;
+            showSystemNotification("EXPORT", "Downloading All Books...");
+            return;
+        }
+
+        if (type === "dept") {
+            if (!dept) { alert("Select Department First"); return; }
+            window.location.href = `${API}/export/books/${encodeURIComponent(dept)}`;
+            showSystemNotification("EXPORT", `Downloading ${dept} Books...`);
+        }
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replaceAll("&","&amp;")
+        .replaceAll("<","&lt;")
+        .replaceAll(">","&gt;")
+        .replaceAll('"',"&quot;")
+        .replaceAll("'","&#039;");
+    }
+
+    window.addEventListener("DOMContentLoaded", () => {
+        loadBooks();
+        setInterval(pollLatestScan, 800);
+    });
+  </script>
+</body>
+</html>
